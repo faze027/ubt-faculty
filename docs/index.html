@@ -159,7 +159,7 @@ function pbr(name, rep, o = {}, maps = 'anr') {
   if (maps.includes('a')) m.map = tx(name, 'alb', rep, true);
   if (maps.includes('n')) { m.normalMap = tx(name, 'nor', rep); m.normalScale = new THREE.Vector2(o.ns ?? 1, o.ns ?? 1); }
   if (maps.includes('r')) m.roughnessMap = tx(name, 'rough', rep);
-  delete m.ns; return S(m);
+  delete m.ns; const mm = S(m); mm.userData.tex = name; return mm;
 }
 const PU = 2.4;
 const GLASS_IN = new THREE.MeshPhysicalMaterial({color:'#dfeeee', roughness:.03, metalness:0, transparent:true, opacity:.16, specularIntensity:1, envMapIntensity:1.4, side:THREE.DoubleSide, depthWrite:false});    // facade pieces: 1 UV unit = 2.4 m
@@ -178,7 +178,8 @@ function gratingTex() {                        // pressed-steel grating, 30 mm m
 }
 const REAL = {
   panel: S({map: wood, normalMap: woodNor, normalScale: new THREE.Vector2(0.9, 0.9), roughnessMap: woodRough, roughness: 1.25, metalness: 0, envMapIntensity: .55}),
-  concrete: pbr('concrete', PU / 2.0, {roughness: 1, ns: 0.8, color: '#b9b3a8'}),   // warm fair-faced plinth: reads heavier than the paving concrete_fair: pbr('concrete', PU / 2.0, {roughness: .95, ns: 0.6}),
+  concrete: pbr('concrete', PU / 2.0, {roughness: 1, ns: 0.8, color: '#b9b3a8'}),   // warm fair-faced plinth: reads heavier than the paving
+  concrete_fair: pbr('concrete', 1 / 2.0, {roughness: .95, ns: 0.6, color: '#e4e2dc'}),   // columns / beams / footings (box UVs: 1 unit = 1 face)
   glass: new THREE.MeshPhysicalMaterial({color:'#e9f2f1', roughness:.02, metalness:0, transmission:1, thickness:.012, ior:1.52,
                                          specularIntensity:1, envMapIntensity:1.2, side:THREE.DoubleSide}),
   frame: S({color:'#2f3236', roughness:.45, metalness:.6}), steel: S({color:'#5d636a', roughness:.4, metalness:.7}),
@@ -649,6 +650,7 @@ if (!location.search.includes('export')) new GLTFLoader().load('assets/site_lod.
   placeAll('benches', D.site.benches, t => ['modular_street_seating', 0, t[0], t[1], t[2], 1]);
   placeAll('lamps', D.site.lamps, t => ['modern_lamp', 0, t[0], t[1], t[2], 1]);
   placeAll('bins', D.site.bins, t => ['metal_trash_can', 0, t[0], t[1], 0, 1]);
+  sdAll();
   window.SITE_REAL = true;
 });
 { // 150 mm kerb where the apron meets the ground
@@ -963,6 +965,80 @@ if (location.search.includes('selftest')) {     // L6 audit hook: measured sizes
     const u = b.reduce((a, x) => a.union(x), b[0].clone()); return [k, [u.min.x, u.min.y, u.min.z, u.max.x, u.max.y, u.max.z].map(v => +v.toFixed(3))]; })));
   document.body.appendChild(pre);
 }
+
+// ---------------- surface detail: no surface is ever one flat colour ----------------
+// Flat-colour materials get world-space procedural grain: colour variation, roughness variation and a real bump
+// (lighting changes across the surface), tuned per family (brushed metal, dark plastic / fabric, paint / laminate).
+// Photo-textured materials get large-scale tonal variation only, so a wide wall or floor never reads as one value.
+// Fine grain fades out with distance (fwidth) so it never shimmers.
+const SD_SKIP = new WeakSet();
+const SD_GLSL = `
+varying vec3 vSdW;
+uniform vec4 sdA;   // fine freq, colour amp, roughness amp, bump
+uniform vec4 sdB;   // macro freq, macro amp, streak (0..1), seed
+float sdH(vec3 p) { p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
+float sdN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+  return mix(mix(mix(sdH(i), sdH(i + vec3(1,0,0)), f.x), mix(sdH(i + vec3(0,1,0)), sdH(i + vec3(1,1,0)), f.x), f.y),
+             mix(mix(sdH(i + vec3(0,0,1)), sdH(i + vec3(1,0,1)), f.x), mix(sdH(i + vec3(0,1,1)), sdH(i + vec3(1,1,1)), f.x), f.y), f.z); }
+float sdF(vec3 p) { return .5 * sdN(p) + .3 * sdN(p * 2.07 + 17.1) + .2 * sdN(p * 4.13 + 5.3); }
+vec3 sdPerturb(vec3 sp, vec3 n, vec2 dH, float fd) {
+  vec3 sx = normalize(dFdx(sp)), sy = normalize(dFdy(sp)); vec3 r1 = cross(sy, n), r2 = cross(n, sx);
+  float det = dot(sx, r1) * fd; vec3 g = sign(det) * (dH.x * r1 + dH.y * r2); return normalize(abs(det) * n - g); }
+`;
+function sdParams(m) {
+  if (m.map || m.normalMap) {                                   // photo-textured: soft tonal drift (+ fine grain on mineral finishes)
+    if (/plaster|ceiling|concrete/.test(m.userData.tex || '')) return [[26, .07, .3, .014], [.3, .10, 0, 0]];
+    return [[0, 0, 0, 0], [.32, .07, 0, 0]];
+  }
+  const c = m.color || new THREE.Color(1, 1, 1), lum = .2126 * c.r + .7152 * c.g + .0722 * c.b, met = m.metalness || 0;
+  if (met >= .5) return [[70, .12, .45, .025], [.6, .06, 1, 0]];            // brushed / galvanised metal: streaks
+  if ((m.roughness ?? 1) < .35 || m.clearcoat > 0) return [[60, .05, .3, .004], [.7, .05, 0, 0]];   // glossy: ceramic, gloss paint, glass-like plastic
+  if (lum < .05) return [[190, .14, .30, .016], [.7, .06, 0, 0]];           // dark matt plastic, fabric, rubber: fine grain
+  if (lum < .35) return [[110, .12, .30, .022], [.7, .06, 0, 0]];           // mid tones: painted, fabric, timber-ish
+  if (lum > .8) c.multiplyScalar(.9);                                       // near-white: leave headroom so the grain shows
+  return [[38, .14, .45, .045], [.8, .07, 0, 0]];                           // light paint / laminate: grain + soft mottling
+}
+function sdPatch(m) {
+  if (!m || !m.isMeshStandardMaterial || m.userData.sd || SD_SKIP.has(m)) return;
+  if (m.transparent || m.transmission > 0 || m.alphaTest > 0 || m.emissiveMap || m.wireframe) return;
+  if (m.emissive && m.emissive.getHex() && m.emissiveIntensity > .5) return;  // lights / exit signs stay clean
+  const [a, b] = sdParams(m); m.userData.sd = true;
+  const A = new THREE.Vector4(...a), Bv = new THREE.Vector4(b[0], b[1], b[2], Math.random() * 50);
+  m.userData.sdA = A; m.userData.sdB = Bv;
+  m.onBeforeCompile = sh => {
+    sh.uniforms.sdA = {value: A}; sh.uniforms.sdB = {value: Bv};
+    sh.vertexShader = 'varying vec3 vSdW;\n' + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+      vec4 sdw = vec4(transformed, 1.0);
+      #ifdef USE_INSTANCING
+        sdw = instanceMatrix * sdw;
+      #endif
+      vSdW = (modelMatrix * sdw).xyz;`);
+    sh.fragmentShader = SD_GLSL + sh.fragmentShader
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        float sdFw = length(fwidth(vSdW));
+        vec3 sdP = (vSdW + sdB.w) * sdA.x * mix(vec3(1.), vec3(1., .04, 1.), sdB.z);
+        float sdFade = sdA.x > 0. ? 1. - smoothstep(.35, 1.1, sdFw * sdA.x * mix(1., .25, sdB.z)) : 0.;
+        float sdFine = sdA.x > 0. ? sdF(sdP) : .5;
+        float sdMac = .6 * sdN((vSdW + sdB.w) * sdB.x) + .4 * sdN((vSdW + sdB.w) * sdB.x * 3.1 + 9.7);
+        diffuseColor.rgb *= max(0., 1. + sdA.y * ((sdFine - .5) * 2. - .4) * sdFade + sdB.y * ((sdMac - .5) * 2. - .4));   // biased darker: survives on bright, clipped surfaces`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        roughnessFactor = clamp(roughnessFactor * (1. + sdA.z * (sdFine - .5) * 2. * sdFade), .04, 1.);`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        if (sdA.w > 0.) normal = sdPerturb(-vViewPosition, normal, vec2(dFdx(sdFine), dFdy(sdFine)) * sdA.w * 40. * sdFade, faceDirection);`);
+  };
+  m.customProgramCacheKey = () => 'sd1';
+  m.needsUpdate = true;
+}
+function sdAll() {
+  for (const m of Object.values(COORD)) SD_SKIP.add(m);           // Agent-colour style stays diagrammatic
+  SD_SKIP.add(glassC);
+  const seen = new Set();
+  const visit = m => { for (const x of (Array.isArray(m) ? m : [m])) if (x && !seen.has(x)) { seen.add(x); sdPatch(x); } };
+  for (const L of layers) visit(L.real);
+  scene.traverse(o => { if (o.isMesh && !(o.userData && o.userData.isCoord)) visit(o.material); });
+}
+window.sdAll = sdAll;
+if (!location.search.includes('export')) sdAll();
 renderer.setAnimationLoop(t => { if (W.on) walkStep(t); else { if (anim) anim(t); controls.update(); } labels();
   if (st.style === 'real') { gtao.enabled = !NOAO; GRADE.uniforms.t.value = (t % 1000) / 1000; composer.render(); } else renderer.render(scene, camera); });
 </script></body></html>

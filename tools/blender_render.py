@@ -283,6 +283,68 @@ for mat in bpy.data.materials:
     bsdf.inputs["Roughness"].default_value = 0.95
     print(f"[render] lawn material toned: {mat.name}", flush=True)
 
+# surface detail (same idea as the viewer's shader layer): every flat-colour material gets world-space grain in colour,
+# roughness and a real bump, so no surface renders as one flat value. Image-textured materials are left as they are.
+def _detail(mat):
+    nt = mat.node_tree
+    bsdf = next((n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"), None)
+    if bsdf is None or any(n.type == "TEX_IMAGE" for n in nt.nodes):
+        return False
+    bc = bsdf.inputs["Base Color"]
+    if bc.links or bsdf.inputs["Alpha"].default_value < 0.99:
+        return False
+    tw = bsdf.inputs.get("Transmission Weight") or bsdf.inputs.get("Transmission")
+    if tw is not None and tw.default_value > 0.01:
+        return False
+    es = bsdf.inputs.get("Emission Strength")
+    if es is not None and es.default_value > 0.3 and any(bsdf.inputs["Emission Color"].default_value[:3]):
+        return False
+    c = bc.default_value
+    lum = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+    met, rough = bsdf.inputs["Metallic"].default_value, bsdf.inputs["Roughness"].default_value
+    if met >= 0.5:
+        F, ca, ra, bump, streak = 70, .12, .45, .10, True
+    elif rough < 0.35:
+        F, ca, ra, bump, streak = 60, .05, .30, .02, False
+    elif lum < 0.05:
+        F, ca, ra, bump, streak = 190, .14, .30, .08, False
+    elif lum < 0.35:
+        F, ca, ra, bump, streak = 110, .12, .30, .10, False
+    else:
+        F, ca, ra, bump, streak = 38, .14, .45, .14, False
+        if lum > 0.8:
+            bc.default_value = (c[0] * .9, c[1] * .9, c[2] * .9, 1)
+    N = nt.nodes.new
+    geo = N("ShaderNodeNewGeometry")
+    mp = N("ShaderNodeMapping")
+    mp.inputs["Scale"].default_value = (1, 1, 0.04) if streak else (1, 1, 1)      # brushed: streaks run vertically
+    nt.links.new(geo.outputs["Position"], mp.inputs["Vector"])
+    fine = N("ShaderNodeTexNoise"); fine.inputs["Scale"].default_value = F; fine.inputs["Detail"].default_value = 4
+    mac = N("ShaderNodeTexNoise"); mac.inputs["Scale"].default_value = 0.7; mac.inputs["Detail"].default_value = 2
+    nt.links.new(mp.outputs["Vector"], fine.inputs["Vector"]); nt.links.new(geo.outputs["Position"], mac.inputs["Vector"])
+
+    def lin(src, a, b):                                    # a * src + b
+        m = N("ShaderNodeMath"); m.operation = "MULTIPLY_ADD"
+        nt.links.new(src, m.inputs[0]); m.inputs[1].default_value = a; m.inputs[2].default_value = b
+        return m.outputs[0]
+    # factor = 1 + ca*((fine-.5)*2-.4) + .07*((mac-.5)*2-.4)   (biased darker, as in the viewer)
+    f1 = lin(fine.outputs["Fac"], 2 * ca, 1 - 1.4 * ca)
+    f2 = lin(mac.outputs["Fac"], 2 * .07, -1.4 * .07)
+    add = N("ShaderNodeMath"); add.operation = "ADD"; nt.links.new(f1, add.inputs[0]); nt.links.new(f2, add.inputs[1])
+    col = N("ShaderNodeVectorMath"); col.operation = "SCALE"
+    col.inputs[0].default_value = bc.default_value[:3]; nt.links.new(add.outputs[0], col.inputs["Scale"])
+    nt.links.new(col.outputs["Vector"], bc)
+    nt.links.new(lin(fine.outputs["Fac"], 2 * ra * rough, rough * (1 - ra)), bsdf.inputs["Roughness"])
+    bp = N("ShaderNodeBump"); bp.inputs["Strength"].default_value = bump; bp.inputs["Distance"].default_value = 0.002
+    nt.links.new(fine.outputs["Fac"], bp.inputs["Height"])
+    if not bsdf.inputs["Normal"].links:
+        nt.links.new(bp.outputs["Normal"], bsdf.inputs["Normal"])
+    return True
+
+
+_nd = sum(1 for mat in list(bpy.data.materials) if mat.use_nodes and mat.users and _detail(mat))
+print(f"[render] surface detail added to {_nd} flat materials", flush=True)
+
 # distant tree belt: breaks the hard lawn/sky line (Blender only, beyond the site plan)
 import random as _rnd
 _r = _rnd.Random(11)
