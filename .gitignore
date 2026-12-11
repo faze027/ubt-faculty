@@ -1,0 +1,8 @@
+# build outputs (the published site is copied into docs/)
+out/
+# thesis PDF and page scans: copyrighted, kept local
+source/
+__pycache__/
+*.pyc
+*.blend
+*.blend1
