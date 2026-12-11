@@ -1,6 +1,6 @@
 # UBT Faculty of Architecture & Civil Engineering: six-agent coordinated model
 
-**Live 3D model:** https://faze027.github.io/ubt-faculty/  (orbit, section by level, or press Walk and use WASD)  
+**Live 3D model:** https://faze027.github.io/ubt-faculty/  (orbit, section by level, jump to any room from the Visit list, walk with WASD)  
 **Renders:** [`docs/renders/`](docs/renders/)
 
 A rebuild of **Dardan Nila's 2016 UBT bachelor thesis** (*Fakulteti i Arkitekturës dhe Ndërtimtarisë*, UBT Lipjan campus, km 16 Konjuh), using the method from the Notion case study *From Six AI Agents to One Coordinated Office Fit-Out*:

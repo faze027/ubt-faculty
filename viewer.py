@@ -403,6 +403,43 @@ SPOTS = [("Main entrance (outside, east plateau)", None), ("Entrance hall + gall
          ("Group-work hall W - north (L1)", "Group-work hall W - north"), ("Gallery L1", "Gallery L1"),
          ("Lecture 2-4 (L2)", "Lecture 2-4"), ("Library (L2)", "Library"), ("Amphitheatre", "Amphitheatre"),
          ("Stair 1", "Stair 1")]
+# more destinations for the panel's Visit list (appended, so the walk=<index> links above keep working)
+SPOTS += [("Lecture hall B-2 (basement)", "Lecture hall B-2"), ("Lecture hall B-3 (basement)", "Lecture hall B-3")] + \
+         [(f"Lecture {k} (L2)", f"Lecture {k}") for k in ("2-1", "2-2", "2-3", "2-5", "2-6", "2-7")] + \
+         [(f"Studio {w} - {s_} (L1)", f"Group-work hall {w} - {s_}") for w, s_ in
+          (("W", "south"), ("W", "end"), ("E", "north"), ("E", "south"), ("E", "end"))] + \
+         [("Lab B-1 (building materials)", "Lab B-1 (building materials)"), ("Lab B-3 (hydraulics)", "Lab B-3 (hydraulics)"),
+          ("Lab B-4 (structures)", "Lab B-4 (structures)"), ("Lab B-5 (concrete)", "Lab B-5 (concrete)"),
+          ("Computer lab 2", "Computer lab 2"), ("Computer lab 3", "Computer lab 3"),
+          ("Buffet east", "Buffet east"), ("Administration 1", "Administration 1"),
+          ("Departments ARK / NDE", "Departments ARK / NDE"), ("Professors room", "Professors room"),
+          ("Amphitheatre foyer", "Amphitheatre foyer"), ("Basement hall", "Basement hall"), ("Gallery L2", "Gallery L2")]
+# panel groups: (title, [labels in display order], short name shown on the button)
+VISIT = [("Main spaces", ["Main entrance (outside, east plateau)", "Entrance hall + gallery", "Amphitheatre",
+                          "Amphitheatre foyer", "Library (L2)", "Gallery L1", "Gallery L2", "Basement hall", "Stair 1"]),
+         ("Studios (L1)", ["Group-work hall W - north (L1)", "Studio W - south (L1)", "Studio W - end (L1)",
+                           "Studio E - north (L1)", "Studio E - south (L1)", "Studio E - end (L1)"]),
+         ("Lecture halls", ["Lecture hall B-1 (basement)", "Lecture hall B-2 (basement)", "Lecture hall B-3 (basement)",
+                            "Lecture 2-1 (L2)", "Lecture 2-2 (L2)", "Lecture 2-3 (L2)", "Lecture 2-4 (L2)",
+                            "Lecture 2-5 (L2)", "Lecture 2-6 (L2)", "Lecture 2-7 (L2)"]),
+         ("Labs (basement)", ["Lab B-1 (building materials)", "Lab B-2 (geotechnics)", "Lab B-3 (hydraulics)",
+                              "Lab B-4 (structures)", "Lab B-5 (concrete)"]),
+         ("Computer labs (G)", ["Computer lab 1", "Computer lab 2", "Computer lab 3"]),
+         ("Cafe + offices (G)", ["Buffet west", "Buffet east", "Administration 1", "Administration 2",
+                                 "Departments ARK / NDE", "Professors room"])]
+SHORT = {"Main entrance (outside, east plateau)": "Entrance (outside)", "Entrance hall + gallery": "Main hall",
+         "Group-work hall W - north (L1)": "Studio W - north", "Lab B-2 (geotechnics)": "B-2 Geotechnics",
+         "Lab B-1 (building materials)": "B-1 Materials", "Lab B-3 (hydraulics)": "B-3 Hydraulics",
+         "Lab B-4 (structures)": "B-4 Structures", "Lab B-5 (concrete)": "B-5 Concrete", "Library (L2)": "Library (L2)",
+         "Departments ARK / NDE": "Departments", "Professors room": "Professors"}
+
+
+def visit_groups():
+    idx = {lab: i for i, (lab, _) in enumerate(SPOTS)}
+    def short(l):
+        return SHORT.get(l, l.replace(" (L1)", "").replace(" (basement)", "").replace("Lecture hall ", "Hall ")
+                             .replace("Lecture ", "Hall ").replace("Computer lab ", "Lab ").replace("Administration ", "Admin "))
+    return [dict(t=t, s=[[idx[l], short(l)] for l in ls]) for t, ls in VISIT]
 
 
 def walk_spots(E):
@@ -644,7 +681,7 @@ def main():
     wx, wy = B.to_global("C", 3.0, 6.55)                         # walk start: on the plateau in front of the main entrance
     fx, fy = B.to_global("C", 9.0, 6.55)
     data = dict(groups=[dict(k=k, **v) for k, v in groups.items()], polys=polys, rooms=rooms, pieces=pieces,
-                apron=apron, trees=trees, site=site,  furn=furn, walk=dict(p=[r(wx), r(wy)], f=[r(fx), r(fy)]), spots=spots,
+                apron=apron, trees=trees, site=site,  furn=furn, walk=dict(p=[r(wx), r(wy)], f=[r(fx), r(fy)]), spots=spots, visit=visit_groups(),
                 spec=dict(s={k: v["src"] for k, v in FIN.SURFACES.items()}, f={k: v["src"] for k, v in FIN.FURNITURE.items()}),
                 issues=[dict(r=i["rule"], o=i["owner"], l=i["level"], p=i["loc"], d=i["desc"]) for i in issues],
                 hist=[h["open"] for h in hist], counts=hist[-1]["counts"], agents=B.AGENTS, q=q,
@@ -672,7 +709,10 @@ h2{font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--mu
 .ag input{margin:0}.sw{width:12px;height:12px;border-radius:2px;flex:none}.ag .n{margin-left:auto;font-variant-numeric:tabular-nums;color:var(--mute)}
 .seg{display:flex;gap:4px;flex-wrap:wrap}.seg button,.btn{border:1px solid var(--line);background:#fff;border-radius:6px;padding:5px 9px;font:inherit;font-size:12px;cursor:pointer}
 .seg button.on,.btn.on{background:var(--ink);color:#fff;border-color:var(--ink)}
-.btn{width:100%;margin-top:5px;text-align:left}.btn:hover,.seg button:hover{border-color:#9aa0a8}
+.btn{width:100%;margin-top:5px;text-align:left}
+.vg{margin-top:6px}.vg>b{display:block;font-size:11px;font-weight:600;color:var(--ink);margin:8px 0 3px}
+.vg .grid{display:grid;grid-template-columns:1fr 1fr;gap:4px}.vg .grid button{border:1px solid var(--line);background:#fff;border-radius:6px;padding:4px 7px;font:inherit;font-size:11.5px;cursor:pointer;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vg .grid button:hover{border-color:#9aa0a8}.vg .grid button.on{background:var(--ink);color:#fff;border-color:var(--ink)}.btn:hover,.seg button:hover{border-color:#9aa0a8}
 label.tg{display:flex;gap:8px;align-items:center;padding:2px 0;cursor:pointer}
 input[type=range]{width:100%}
 .big{display:flex;gap:8px;margin-top:6px}.big div{flex:1;background:#fff;border:1px solid var(--line);border-radius:8px;padding:6px 8px}
@@ -704,7 +744,8 @@ table{width:100%;border-collapse:collapse;font-size:11.5px}td{padding:1px 0}td:l
   <button class="btn" data-v="coord">6 - Coordination colours (all agents)</button>
   <button class="btn" data-v="clash">7 - Round-0 cross-check (red = issue)</button>
   <button class="btn" data-v="walk" style="font-weight:600">8 - Walk inside (first person)</button>
-  <select id="spot" style="width:100%;margin-top:5px;font:inherit;font-size:12px;padding:4px"></select>
+  <h2>Visit</h2>
+  <div id="visit"></div>
   <h2>Style</h2>
   <div class="seg" id="sty"><button data-s="real">Realistic</button><button data-s="coord">Agent colours</button></div>
   <h2>Level</h2>
@@ -1412,9 +1453,13 @@ const amb = new THREE.AmbientLight(0xfff8ee, 0); scene.add(amb);
 const hud = document.getElementById('hud'), cross = document.getElementById('cross');
 const W = {on:false, feet:new THREE.Vector3(), yaw:0, pitch:0, vy:0, keys:{}, drag:false, room:''};
 const EYE = 1.62, RAD = 0.3, STEP = 0.45;
-const spotSel = document.getElementById('spot');
-spotSel.innerHTML = '<option value="">Go to a room...</option>' + D.spots.map((s, i) => `<option value="${i}">${s.n}</option>`).join('');
-spotSel.onchange = () => { if (spotSel.value === '') return; const s = D.spots[+spotSel.value]; startWalk(s); spotSel.blur(); };
+const visitEl = document.getElementById('visit');            // grouped one-click destinations (walk mode)
+visitEl.innerHTML = D.visit.map(g => `<div class="vg"><b>${g.t}</b><div class="grid">` +
+  g.s.map(([i, n]) => `<button data-spot="${i}" title="${D.spots[i].n}">${n}</button>`).join('') + '</div></div>').join('');
+visitEl.querySelectorAll('button').forEach(b => b.onclick = () => {
+  startWalk(D.spots[+b.dataset.spot]);
+  visitEl.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); b.blur();
+});
 const COLL = new Set(['wall','column','furniture','lift','equipment','glazing','door']);
 function startWalk(s) {
   s = s || {p: D.walk.p, z: 0.6, f: D.walk.f};
