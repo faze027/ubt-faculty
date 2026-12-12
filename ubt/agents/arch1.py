@@ -8,6 +8,7 @@ from shapely.ops import unary_union
 from .. import brief as B
 from ..model import clip_room, floor_local, floor_global, lvl_z, u_extent
 
+from .common import CEILING_ITEMS
 OWNER = "ARCH1"
 S, N = B.BAND_S, B.BAND_N          # (0.25, 6.60) / (9.65, 16.00)
 X = 40                              # "to the end of the wing" - clipped by the gallery-block cut
@@ -609,6 +610,9 @@ def fix(m, issues):
             # Thesis has only a stair platform lift; add one 13-person lift next to the core [design change]
             for lv in ("B", "G", "L1", "L2"):
                 z0, z1 = lvl_z(lv)
-                m.add(OWNER, "lift", "C", lv, [21.45, 10.25, z0, 23.05, 11.95, z1], note="added by ARCH1, R22")
+                m.add(OWNER, "lift", "C", lv, [21.5, 8.2, z0, 23.1, 9.9, z1], note="added by ARCH1, R22; in the bay behind the green wall, door north, clear of stair 2")
+                for f in [e for e in m.els.values() if e["zone"] == "C" and e["level"] == lv and e["type"] in CEILING_ITEMS
+                          and e["bb"][0] < 23.2 and e["bb"][3] > 21.4 and e["bb"][1] < 10.0 and e["bb"][4] > 8.1]:
+                    m.remove(f["id"])          # nothing hangs in the shaft (the lighting check re-lays the room)
             done += 1
     return done

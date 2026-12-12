@@ -54,7 +54,10 @@ def draft(m):
         zc = _ceil_z(m, rm)
         t = rm["meta"]["rtype"]
         step = 3.0 if t == "corridor" else 2.4
+        lifts = [e["bb"] for e in m.els.values() if e["type"] == "lift" and e["zone"] == rm["zone"] and e["level"] == rm["level"]]
         for (u, v) in grid_pts(poly, step):
+            if any(b[0] - 0.4 < u < b[3] + 0.4 and b[1] - 0.4 < v < b[4] + 0.4 for b in lifts):
+                continue                                  # no light in the lift shaft
             m.add(OWNER, "light", rm["zone"], rm["level"], [u - 0.3, v - 0.3, zc - 0.02, u + 0.3, v + 0.3, zc + 0.08],
                   system="LTG", room=rm["id"])
         # smoke detectors: draft = room centroid only

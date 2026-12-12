@@ -26,6 +26,8 @@ class CeilingSlots:
         self.taken = [sbox(e["bb"][0], e["bb"][1], e["bb"][3], e["bb"][4]) for e in m.els.values()
                       if e["type"] in CEIL_T and e["zone"] == rm["zone"] and e["level"] == rm["level"]
                       and self.poly.buffer(0.3).intersects(sbox(e["bb"][0], e["bb"][1], e["bb"][3], e["bb"][4]))]
+        self.taken += [sbox(e["bb"][0] - 0.1, e["bb"][1] - 0.1, e["bb"][3] + 0.1, e["bb"][4] + 0.1) for e in m.els.values()
+                       if e["type"] == "lift" and e["zone"] == rm["zone"] and e["level"] == rm["level"]]   # lift shaft: no ceiling here
 
     def free(self, u, v, half, clear=0.12, avoid=()):
         f = sbox(u - half, v - half, u + half, v + half)
