@@ -143,6 +143,10 @@ Checks are box-based (AABB), like a first-pass Navisworks run. A Revit or IFC mo
 
 Walls, furniture and glass block you at every speed: fast movement is split into 0.2 m steps, each one collision-checked. You can climb stairs and the amphitheatre tiers.
 
+**Game (rev 10).** The game *For My Lashes* is built on this scene, in its own repo: https://github.com/faze027/for-my-lashes (play: https://faze027.github.io/for-my-lashes/).
+- `python viewer.py --game <path>/index.html` writes the same scene with the viewer UI off and a hook (`window.G3`, `GAME_TICK`) for the game code.
+- `GUARD_ONLY=1 blender -b --factory-startup -P tools/make_people.py -- ../assets_dl <out>` builds its camera-head guard: the CC0 male figure, beheaded, with run and punch animations.
+
 **People (rev 09).** About 40 people are in the building in the realistic style:
 - 17 seated on real desk, buffet and library chairs, some talking to their neighbour;
 - 15 standing and talking in small groups in the hall, galleries, buffet and library;

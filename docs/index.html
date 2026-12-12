@@ -30,6 +30,7 @@ table{width:100%;border-collapse:collapse;font-size:11.5px}td{padding:1px 0}td:l
 #card .row{display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid #f1efe9;font-variant-numeric:tabular-nums}
 #card .row b{font-weight:600}
 #busy{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);color:var(--mute);font-size:12px}
+.game #panel,.game #card,.game #hud,.game #spd,.game #cross,.game .lbl,.game #tip,.game #busy{display:none!important}
 </style></head><body>
 <canvas id="c"></canvas>
 <div id="busy">building model...</div>
@@ -77,6 +78,7 @@ table{width:100%;border-collapse:collapse;font-size:11.5px}td{padding:1px 0}td:l
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"}}</script>
 <script type="module">
 import * as THREE from 'three';
+const GAME = /*GAME*/false;   // For My Lashes: the game drives this scene (no viewer UI)
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -850,8 +852,8 @@ function startWalk(s) {
 function stopWalk() { W.on = false; controls.enabled = true; amb.intensity = 0; placeRig(false); scene.environmentIntensity = 0.9; if (skyEnv) { scene.environment = skyEnv; scene.environmentRotation.y = scene.backgroundRotation.y; } sunFrame(C, 95); camera.near = 0.3; camera.fov = 38; camera.updateProjectionMatrix();
   hud.style.display = 'none'; spd.style.display = 'none'; cross.style.display = 'none'; if (document.pointerLockElement) document.exitPointerLock(); }
 V.walk = () => startWalk();
-addEventListener('keydown', e => { if (!W.on) return; W.keys[e.code] = true; if (e.code === 'Escape') { stopWalk(); st.view = 'ext'; V.ext(); }
-  const dg = /^(Digit|Numpad)([1-4])$/.exec(e.code); if (dg) setSpeed(+dg[2] - 1);
+addEventListener('keydown', e => { if (!W.on) return; W.keys[e.code] = true; if (e.code === 'Escape' && !GAME) { stopWalk(); st.view = 'ext'; V.ext(); }
+  const dg = !GAME && /^(Digit|Numpad)([1-4])$/.exec(e.code); if (dg) setSpeed(+dg[2] - 1);
   if (e.code === 'Equal' || e.code === 'NumpadAdd') setSpeed(W.spd + 1);
   if (e.code === 'Minus' || e.code === 'NumpadSubtract') setSpeed(W.spd - 1);
   if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code)) e.preventDefault(); });
@@ -927,7 +929,7 @@ function walkStep(t) {
   if (!W.on) return;
   if (!WS || Math.hypot(WS.c.x - W.feet.x, WS.c.z - W.feet.z) > 3 || Math.abs(WS.c.y - W.feet.y) > .25) { WS = walkSets(W.feet); wsT = t; }
   else if (t - wsT > 1000) { wsT = t; if (WS.sig !== layers.filter(l => l.obj.visible).length + ':' + site.visible) WS = walkSets(W.feet); }
-  const k = W.keys, run = 1.4 * SPEEDS[W.spd || 0] * (k.ShiftLeft || k.ShiftRight ? 2 : 1);
+  const k = W.keys, run = W.speed != null ? W.speed : 1.4 * SPEEDS[W.spd || 0] * (k.ShiftLeft || k.ShiftRight ? 2 : 1);
   let f = (k.KeyW || k.ArrowUp ? 1 : 0) - (k.KeyS || k.ArrowDown ? 1 : 0);
   let s = (k.KeyD ? 1 : 0) - (k.KeyA ? 1 : 0);
   if (k.ArrowLeft) W.yaw += 1.8 * dt; if (k.ArrowRight) W.yaw -= 1.8 * dt;
@@ -956,13 +958,13 @@ function walkStep(t) {
   camera.position.set(W.feet.x, W.feet.y + EYE, W.feet.z);
   if (sun.target.position.distanceToSquared(W.feet) > 25) sunFrame(W.feet, 28);
   // indoors (a ceiling or slab overhead): neutral interior light (white walls stay white); outdoors: the sky
-  if (t - (W.inT || 0) > 400) { W.inT = t; wr.set(camera.position, up); wr.far = 8;
+  if (!W.dark && t - (W.inT || 0) > 400) { W.inT = t; wr.set(camera.position, up); wr.far = 8;
     const inside = wr.intersectObjects(WS.over, false).length > 0;
     W.inside = inside;
     scene.environment = inside || !skyEnv ? roomEnv : skyEnv; scene.environmentIntensity = inside ? 0.45 : 0.9; placeRig(inside);
     scene.environmentRotation.y = inside ? 0 : scene.backgroundRotation.y; amb.intensity = inside ? 0.08 : 0.1; }
   camera.rotation.set(W.pitch, W.yaw, 0, 'YXZ');
-  hud.innerHTML = `<b>${W.room || 'outside'}</b> &nbsp;·&nbsp; floor ${(W.feet.y).toFixed(2)} m &nbsp;·&nbsp; W A S D move · drag / click to look · 1-4 or +/- speed (${SPEEDS[W.spd || 0]}×) · Shift ×2 · Esc exit`;
+  if (!GAME) hud.innerHTML = `<b>${W.room || 'outside'}</b> &nbsp;·&nbsp; floor ${(W.feet.y).toFixed(2)} m &nbsp;·&nbsp; W A S D move · drag / click to look · 1-4 or +/- speed (${SPEEDS[W.spd || 0]}×) · Shift ×2 · Esc exit`;
 }
 window.MODEL_BOUNDS = () => Object.fromEntries(Object.entries(MODELS).map(([k, ps]) => [k, ps.map(q => { q.geo.computeBoundingBox(); return q.geo.boundingBox; })]));
 window.W = W; window.startWalk = startWalk; window.camera = camera; window.controls = controls; window.fly = fly; window.scene = scene; window.THREE = THREE; window.layers = layers; window.walkStep = walkStep;
@@ -1230,12 +1232,12 @@ if (!location.search.includes('export') && D.people && D.people.length) {
 const _pv = new THREE.Vector3(), _pd = new THREE.Vector3();
 let pplT = 0;
 function updPeople(t) {
-  const on = st.style === 'real' && !st.explode && st.agents.ARCH2;
+  const on = st.style === 'real' && !st.explode && st.agents.ARCH2 && !W.noPeople;
   PEOPLE.visible = on && PPL.length > 0; if (!PEOPLE.visible) { pplT = t; return; }
   const dt = Math.min(.1, (t - pplT) / 1000); pplT = t;
   const cam = camera.position;
   for (const P of PPL) {
-    const vis = lvOK(P.p.l); P.o.visible = vis; if (!vis) continue;
+    const vis = lvOK(P.p.l) && !P.hide; P.o.visible = vis; if (!vis) continue;
     const far = P.o.position.distanceToSquared(cam);
     if (P.p.t === 'walk') {                                   // back and forth; stop politely when the visitor is right ahead
       const fwd = P.u < P.L, from = fwd ? P.a : P.b, to = fwd ? P.b : P.a;
@@ -1253,6 +1255,10 @@ function updPeople(t) {
   }
 }
 window.updPeople = updPeople;
-renderer.setAnimationLoop(t => { drs(t); if (W.on) walkStep(t); else { if (anim) anim(t); controls.update(); } labels(); updPeople(t);
+if (GAME) document.body.classList.add('game');
+window.G3 = {THREE, scene, camera, renderer, composer, W, startWalk, stopWalk, layers, D, PPL, PEOPLE, sun, hemi, amb, RIG, placeRig, GRADE, bloom, gtao,
+  roomEnv, get skyEnv() { return skyEnv; }, EYE, WT, walkSets, SkeletonUtils, GLTFLoader, st, apply, V, G2, sunFrame, controls, fly, site, drs: DRS};
+renderer.setAnimationLoop(t => { drs(t); if (W.on) walkStep(t); else if (!W.hold) { if (anim) anim(t); controls.update(); } labels(); updPeople(t);
+  if (window.GAME_TICK) window.GAME_TICK(t);
   if (st.style === 'real') { gtao.enabled = !NOAO && (DRS.ao || !DRS.moving); GRADE.uniforms.t.value = (t % 1000) / 1000; composer.render(); } else renderer.render(scene, camera); });
 </script></body></html>

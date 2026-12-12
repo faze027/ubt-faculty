@@ -24,6 +24,7 @@ UBC = os.path.join(SRC, "ubc", "x", "Universal Base Characters[Standard]")
 BODY_DIR = os.path.join(UBC, "Base Characters", "Godot - UE")
 HAIR_DIR = os.path.join(UBC, "Hairstyles", "Rigged to Head Bone", "glTF (Godot -Unreal)")
 UAL = os.path.join(SRC, "ual", "x", "Universal Animation Library[Standard]", "Unreal-Godot", "UAL1_Standard.glb")
+KEEP_GUARD = ["Idle_Loop", "Walk_Loop", "Jog_Fwd_Loop", "Sprint_Loop", "Punch_Cross", "Punch_Jab", "Interact"]   # For My Lashes guard
 KEEP = ["Idle_Loop", "Idle_Talking_Loop", "Walk_Loop", "Walk_Formal_Loop", "Sitting_Idle_Loop", "Sitting_Talking_Loop"]
 SETS = {"m": ("Superhero_Male_FullBody.gltf", ["Hair_SimpleParted", "Hair_Buzzed", "Hair_Beard"]),
         "f": ("Superhero_Female_FullBody.gltf", ["Hair_Long", "Hair_Buns", "Hair_BuzzedFemale"])}
@@ -143,18 +144,35 @@ def dress(body, arm):
     me.update()
 
 
-def build(key):
+def behead(body, arm):
+    """Guard only: remove the head (a camera is mounted on the neck in the game) and leave a short neck stub."""
+    hb = {b.name: (arm.matrix_world @ b.head_local) for b in arm.data.bones}
+    cut = hb["neck_01"].z + 0.06
+    bm = bmesh.new()
+    bm.from_mesh(body.data)
+    bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=(0, 0, cut), plane_no=(0, 0, 1))
+    dead = [f for f in bm.faces if f.calc_center_median().z > cut and abs(f.calc_center_median().x) < 0.2]
+    bmesh.ops.delete(bm, geom=dead, context="FACES")
+    bm.to_mesh(body.data)
+    bm.free()
+
+
+def build(key, guard=False):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     fn, hairs = SETS[key]
+    if guard:
+        hairs = []
     new = imp(os.path.join(BODY_DIR, fn), merge=True)
     arm = next(o for o in new if o.type == "ARMATURE")
     meshes = [o for o in new if o.type == "MESH"]
     body = max(meshes, key=lambda o: len(o.data.vertices))
     body.name = "Body"
     for o in meshes:
-        if o is not body and not o.name.startswith(("Eyes", "Eyebrows")):
+        if o is not body and (guard or not o.name.startswith(("Eyes", "Eyebrows"))):
             bpy.data.objects.remove(o, do_unlink=True)
     dress(body, arm)
+    if guard:
+        behead(body, arm)
     for h in hairs:                                      # rebind each hairstyle to this skeleton
         hn = imp(os.path.join(HAIR_DIR, h + ".gltf"))
         for o in hn:
@@ -171,7 +189,7 @@ def build(key):
             if o.type == "ARMATURE":
                 bpy.data.objects.remove(o, do_unlink=True)
     hair_mats = [m for m in bpy.data.materials if m.name.startswith("Hair")]
-    for o in bpy.data.objects:
+    for o in bpy.data.objects if hair_mats else []:
         if o.type == "MESH" and o.name in hairs:
             for ms in o.material_slots:
                 ms.material = hair_mats[0]
@@ -181,7 +199,7 @@ def build(key):
     for o in [o for o in bpy.data.objects if o not in before]:
         bpy.data.objects.remove(o, do_unlink=True)
     for a in list(bpy.data.actions):
-        if a.name.split(".")[0] not in KEEP:
+        if a.name.split(".")[0] not in (KEEP_GUARD if guard else KEEP):
             bpy.data.actions.remove(a)
     arm.animation_data_create()
     for a in bpy.data.actions:
@@ -196,7 +214,7 @@ def build(key):
     arm.animation_data.action = None
     arm.name = "Rig"
     shrink_textures()
-    out = os.path.join(OUT, f"people_{key}.glb")
+    out = os.path.join(OUT, "guard.glb" if guard else f"people_{key}.glb")
     bpy.ops.export_scene.gltf(filepath=out, export_format="GLB", export_animations=True, export_animation_mode="NLA_TRACKS",
                               export_image_format="JPEG", export_jpeg_quality=82, export_yup=True, export_apply=False,
                               export_morph=False, export_skins=True, export_draco_mesh_compression_enable=False)
@@ -204,6 +222,9 @@ def build(key):
     return out
 
 
+if os.environ.get("GUARD_ONLY"):
+    build("m", guard=True)
+    sys.exit(0)
 outs = [build(k) for k in ("m", "f")]
 with open(os.path.join(OUT, "PEOPLE_SOURCES.md"), "w", encoding="utf-8") as f:
     f.write("# People figures (people_m.glb, people_f.glb)\n\n"
