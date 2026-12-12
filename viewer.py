@@ -763,7 +763,13 @@ def main():
         g = sys.argv[sys.argv.index("--game") + 1]
         gh = html.replace("const GAME = /*GAME*/false;", "const GAME = true;").replace(
             "<title>UBT Faculty of Architecture - six-agent coordinated model</title>", "<title>For My Lashes</title>").replace(
-            "</body></html>", '<script type="module" src="game/main.js"></script>\n</body></html>')
+            "</body></html>", '<script type="module" src="game/main.js"></script>\n</body></html>').replace(
+            "</style></head><body>",                             # game page: never show the viewer UI, even before the scene runs
+            "#fmlboot{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;background:#0d0a0f;"
+            "color:#f3d6e4;font:600 15px Inter,system-ui,sans-serif;letter-spacing:.12em;text-transform:uppercase}</style></head>"
+            '<body class="game"><div id="fmlboot">Loading the building…</div>').replace(
+            "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js", "./vendor/three/build/three.module.js").replace(
+            "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/", "./vendor/three/examples/jsm/")   # three.js from the game repo: no CDN to block
         open(g, "w", encoding="utf-8").write(gh)
         print("game scene ->", g)
     print("viewer.html", len(html) // 1024, "KB,", sum(len(g["m"]) for g in groups.values()), "instances,",
