@@ -489,6 +489,15 @@ def _seam_walls(m):
                         run = a - 0.1
                     if not need and run is not None:
                         lo, hi = max(a0 - 0.25, run), min(a1 + 0.25, a)
+                        # skewed corner: the probe 0.45 m out misses the wing room in the last metre or so, which left a
+                        # 1.1 m slot straight into the corner of Lecture 2-3. Run the wall on to the corner if the room is right there.
+                        def _wing_at(t):
+                            q = Pt(*B.to_global("C", *((t, line + side * 0.15) if ax == "v" else (line + side * 0.15, t))))
+                            return any(P.distance(q) < 0.4 for _, P in wing)          # room edge is skewed: a sliver lies between
+                        if a1 - hi < 1.3 and all(_wing_at(t) for t in (hi + 0.1, (hi + a1) / 2, a1 - 0.1)):
+                            hi = a1
+                        if lo - a0 < 1.3 and all(_wing_at(t) for t in (lo - 0.1, (lo + a0) / 2, a0 + 0.1)):
+                            lo = a0
                         if hi - lo > 0.4:
                             if ax == "v":
                                 v0_, v1_ = (line - 0.2, line) if side < 0 else (line, line + 0.2)
