@@ -143,6 +143,13 @@ Checks are box-based (AABB), like a first-pass Navisworks run. A Revit or IFC mo
 
 Walls, furniture and glass block you at every speed: fast movement is split into 0.2 m steps, each one collision-checked. You can climb stairs and the amphitheatre tiers.
 
+**Stairs and lights (rev 11).**
+- The stairs are open between the two flights. The solid wall between the up and down flights is gone. Each flight has a frameless glass guard on its inner edge.
+- Each step is a white body with an oak tread and a 25 mm nosing.
+- Continuous sloped steel handrails run along both edges of each flight, 0.9 m above the nosings.
+- Ceiling lights that hung in mid-air are fixed. A pendant with a gap above it now hangs from two thin steel cables. A fitting with no ceiling within 1.6 m (over the atrium and stair voids) is removed (6 hung on cables, 40 removed).
+- With `--game`, the scene renders lighter: a pixel ratio of up to 1, no ambient occlusion, 3 indoor spotlights instead of 8, and a 2048 sun shadow map.
+
 **Game (rev 10).** The game *For My Lashes* is built on this scene, in its own repo: https://github.com/faze027/for-my-lashes (play: https://faze027.github.io/for-my-lashes/).
 - `python viewer.py --game <path>/index.html` writes the same scene with the viewer UI off and a hook (`window.G3`, `GAME_TICK`) for the game code.
 - `GUARD_ONLY=1 blender -b --factory-startup -P tools/make_people.py -- ../assets_dl <out>` builds its camera-head guard: the CC0 male figure, beheaded, with run and punch animations.

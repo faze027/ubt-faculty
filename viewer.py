@@ -76,6 +76,7 @@ def real(e):
 # ------------------------------------------------------------------ facade pieces
 PIECES = defaultdict(list)       # (mat, level, owner) -> [[x, y, z, sx, sy, sz, rot, a], ...]
 TIP = defaultdict(list)
+RAILS = []                       # sloped stair handrails: [x0, y0, z0, x1, y1, z1] (three.js coords)
 
 
 SLAB_TOPS = {}          # level -> slab top heights, filled from the model before anything is exported
@@ -357,6 +358,11 @@ def build_facade(E):
             piece(mat, lv, "ARCH1", w["zone"], seg, 0, b[3] - b[0], b[2], b[5], b[4] - b[1], tip=w["meta"].get("kind", ""))
 
 
+def rail(zone, u0, v0, z0, u1, v1, z1):
+    a, b = B.to_global(zone, u0, v0), B.to_global(zone, u1, v1)
+    RAILS.append([r(a[0]), r(z0), r(-a[1]), r(b[0]), r(z1), r(-b[1])])
+
+
 def stair_pieces(s):
     """Dog-leg stair (brief.stair_plan): two flights, full-width half landing, a solid spine wall between the flights
     (so nobody steps off the upper flight into the well) and, on the top floor, a glass guard round the open well."""
@@ -377,23 +383,42 @@ def stair_pieces(s):
         return
     H = z1 - z0
     p = B.stair_plan(b, H)
-    n, n1, mid, land = p["n"], p["n1"], p["mid"], B.STAIR_LAND
-    go = B.STAIR_GOING
-    for k in range(n1):                               # flight 1: along +u on the low-v half
+    n, n1, mid, land, r_ = p["n"], p["n1"], p["mid"], B.STAIR_LAND, p["r"]
+    go, NOS, TT = B.STAIR_GOING, 0.025, 0.04            # going, oak nosing overhang, oak tread thickness
+    w1, w2 = (b[1] + mid) / 2, (mid + b[4]) / 2         # flight centre lines (low-v / high-v half)
+    f1w, f2w = mid - b[1] - 0.06, b[4] - mid - 0.06
+
+    def step(ua, vc, w, zt, tip, back):                  # one solid step: white body, oak tread with a nosing
+        piece("stair", lv, "ARCH1", z, [ua, vc, ua + go, vc], 0, go, zt - r_ - 0.17, zt - TT, w, tip=tip)
+        a0 = -NOS if not back else 0.0
+        b0 = go if not back else go + NOS
+        piece("tread", lv, "ARCH1", z, [ua, vc, ua + go, vc], a0, b0, zt - TT, zt, w + 0.01, tip=tip)
+
+    for k in range(n1):                                  # flight 1: rises along +u on the low-v half
         zt = z0 + H * (k + 1) / n
         ua = p["u_start"] + k * go
-        piece("stair", lv, "ARCH1", z, [ua, (b[1] + mid) / 2, ua + go, (b[1] + mid) / 2], 0, go, zt - 0.2, zt,
-              mid - b[1] - 0.05, tip=f'{s["id"]} stair flight 1')
+        step(ua, w1, f1w, zt, f'{s["id"]} stair flight 1', False)
+        piece("glass_in", lv, "ARCH1", z, [ua, mid - 0.03, ua + go, mid - 0.03], 0, go, zt, zt + 0.92, 0.012, tip="stair balustrade (glass)")
     zl = z0 + H * n1 / n
-    piece("stair", lv, "ARCH1", z, [p["u_land"], (b[1] + b[4]) / 2, b[3], (b[1] + b[4]) / 2], 0, land, zl - 0.2, zl,
+    piece("stair", lv, "ARCH1", z, [p["u_land"], (b[1] + b[4]) / 2, b[3], (b[1] + b[4]) / 2], 0, land, zl - 0.2, zl - TT,
           b[4] - b[1], tip="half landing")
-    for k in range(n - n1):                           # flight 2: back along -u on the high-v half
+    piece("tread", lv, "ARCH1", z, [p["u_land"], (b[1] + b[4]) / 2, b[3], (b[1] + b[4]) / 2], -NOS, land, zl - TT, zl,
+          b[4] - b[1], tip="half landing")
+    for k in range(n - n1):                              # flight 2: rises back along -u on the high-v half
         zt = zl + H * (k + 1) / n
         ua = p["u_land"] - (k + 1) * go
-        piece("stair", lv, "ARCH1", z, [ua, (mid + b[4]) / 2, ua + go, (mid + b[4]) / 2], 0, go, zt - 0.2, zt,
-              b[4] - mid - 0.05, tip=f'{s["id"]} stair flight 2')
-        # spine wall under flight 2, up to balustrade height above it (one piece per tread, stepped)
-        piece("lining", lv, "ARCH1", z, [ua, mid, ua + go, mid], 0, go, z0, zt + 0.95, 0.1, tip="stair spine wall")
+        step(ua, w2, f2w, zt, f'{s["id"]} stair flight 2', True)
+        # no wall between the flights: an open well with a frameless glass guard + steel handrail on each flight's inner edge
+        piece("glass_in", lv, "ARCH1", z, [ua, mid + 0.03, ua + go, mid + 0.03], 0, go, zt, zt + 0.92, 0.012, tip="stair balustrade (glass)")
+    # continuous sloped handrails, 0.9 m over the nosings: inner edge of each flight (on the glass) and on the walls
+    za, zb = z0 + r_, z0 + H * n1 / n                       # flight 1 first / last nosing
+    u0f, u1f = p["u_start"], p["u_start"] + (n1 - 1) * go + go / 2
+    for v in (mid - 0.03, b[1] + 0.06):
+        rail(z, u0f - 0.3, v, za + 0.9 - r_, u1f, v, zb + 0.9)
+    zc, zd = zl + r_, zl + H * (n - n1) / n
+    u0s, u1s = p["u_land"] - go / 2, p["u_land"] - (n - n1) * go
+    for v in (mid + 0.03, b[4] - 0.06):
+        rail(z, u0s, v, zc + 0.9 - r_, u1s - 0.3, v, zd + 0.9)
 
 
 def door_leaves(d):
@@ -713,7 +738,7 @@ def main():
     spots = walk_spots(E)
     wx, wy = B.to_global("C", 3.0, 6.55)                         # walk start: on the plateau in front of the main entrance
     fx, fy = B.to_global("C", 9.0, 6.55)
-    data = dict(groups=[dict(k=k, **v) for k, v in groups.items()], polys=polys, rooms=rooms, pieces=pieces,
+    data = dict(groups=[dict(k=k, **v) for k, v in groups.items()], polys=polys, rooms=rooms, pieces=pieces, rails=RAILS,
                 apron=apron, trees=trees, site=site,  furn=furn, walk=dict(p=[r(wx), r(wy)], f=[r(fx), r(fy)]), spots=spots, visit=visit_groups(),
                 spec=dict(s={k: v["src"] for k, v in FIN.SURFACES.items()}, f={k: v["src"] for k, v in FIN.FURNITURE.items()}),
                 issues=[dict(r=i["rule"], o=i["owner"], l=i["level"], p=i["loc"], d=i["desc"]) for i in issues],
@@ -854,7 +879,7 @@ let mn=[1e9,1e9], mx=[-1e9,-1e9];
 for (const p of D.polys) for (const [x,y] of p.p) { mn=[Math.min(mn[0],x),Math.min(mn[1],y)]; mx=[Math.max(mx[0],x),Math.max(mx[1],y)]; }
 const C = new THREE.Vector3((mn[0]+mx[0])/2, 3, -(mn[1]+mx[1])/2);
 scene.add(sun, sun.target);
-sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.025;
+sun.castShadow = true; sun.shadow.mapSize.set(GAME ? 2048 : 4096, GAME ? 2048 : 4096); sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.025;
 function sunFrame(c, half) {       // shadow camera centred on c (whole site from the air, tight box around you when walking)
   renderer.shadowMap.needsUpdate = true;
   sun.target.position.copy(c); sun.position.copy(c).addScaledVector(SUN, 160);
@@ -935,7 +960,8 @@ const REAL = {
   metal: pbr('metal', PU / 2.0, {color:'#ffffff', roughness:.55, metalness:.75, ns: 1.4}), coping: S({color:'#6f757b', roughness:.35, metalness:.8}),
   grating: S({map: gratingTex(), color:'#9aa0a6', roughness:.45, metalness:.8}),
   stone: pbr('floor', PU / 1.6, {roughness: .7, color: '#b8b6b0'}), carpet: pbr('carpet', PU / 1.0, {roughness: 1}), gravel: pbr('gravel', PU / 1.5, {roughness: 1, ns: 1.5}),
-  stair: pbr('floor', PU / 1.6, {roughness: .6}),
+  stair: pbr('plaster', PU / 2.0, {roughness: .8, ns: 0.25, color: '#eceae4'}),   // stair body + risers: smooth white
+  tread: pbr('oak', PU / 1.2, {roughness: .5, ns: .6}),                            // oak treads and landings
   plaster: pbr('plaster', PU / 2.0, {roughness: .95, ns: 0.35}), lining: pbr('plaster', PU / 2.0, {roughness: .95, ns: 0.35}),
   green: (() => {   // living wall (thesis entrance hall): dense mixed foliage, procedural, 1 tile = 1.2 m
     let sd = 777; const R = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
@@ -1028,6 +1054,12 @@ function pieceGeo(a) {
   qq.setFromAxisAngle(up, rot); m4.compose(V3(x,y,z), qq, V3(1,1,1)); g.applyMatrix4(m4);
   return g;
 }
+{ // sloped stair handrails (steel tube on brackets)
+  const gs = [];
+  for (const [x0, y0, z0, x1, y1, z1] of D.rails || []) { const a = V3(x0, y0, z0), b = V3(x1, y1, z1), L = a.distanceTo(b);
+    const g = new THREE.CylinderGeometry(0.022, 0.022, L, 10); g.rotateX(Math.PI / 2); g.lookAt(b.clone().sub(a)); g.translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2); gs.push(g); }
+  if (gs.length) { const m = new THREE.Mesh(mergeGeometries(gs), REAL.steel); m.castShadow = true; m.userData = {ids: ['stair handrail']}; scene.add(m); }
+}
 for (const p of D.pieces) {
   const [mat, level, owner] = p.k.split('|');
   const geo = mergeGeometries(p.m.map(pieceGeo), false);
@@ -1035,7 +1067,7 @@ for (const p of D.pieces) {
   mesh.castShadow = !mat.startsWith('glass'); mesh.receiveShadow = true;
   mesh.userData.ids = [p.ids[0] || mat];
   const cm = mat.startsWith('glass') ? glassC : coordMat(mat === 'stair' ? '#9ca3af' : D.agents.ARCH1.color);
-  add(mesh, owner, level, 'facade', mesh.material, cm, {stair: mat === 'stair', floor: ['stair','stone','gravel','carpet'].includes(mat), fac: !['stair','carpet'].includes(mat), site: ['stone','gravel'].includes(mat) || (mat === 'metal' && p.ids[0] && p.ids[0].startsWith('external'))});
+  add(mesh, owner, level, 'facade', mesh.material, cm, {stair: mat === 'stair' || mat === 'tread', floor: ['stair','tread','stone','gravel','carpet'].includes(mat), fac: !['stair','tread','carpet'].includes(mat), site: ['stone','gravel'].includes(mat) || (mat === 'metal' && p.ids[0] && p.ids[0].startsWith('external'))});
 }
 // ---- slabs + ceilings ----
 function shape(pts, holes) {
@@ -1549,13 +1581,14 @@ window.V = V; window.st = st; window.apply = apply;
 const amb = new THREE.AmbientLight(0xfff8ee, 0); scene.add(amb);
 // indoor light rig: 8 downlights (4000 K) sit in the nearest real ceiling fittings around you, so desks and floors get
 // pools of light and walls a natural falloff instead of the flat studio fill
-const RIG = []; for (let i = 0; i < 8; i++) { const sl = new THREE.SpotLight(0xfff4e8, 0, 10, 1.25, 1, 2); scene.add(sl, sl.target); RIG.push(sl); }
+const RIG = []; for (let i = 0; i < (GAME ? 3 : 8); i++) {   // game: 3 (each spot costs every pixel)
+  const sl = new THREE.SpotLight(0xfff4e8, 0, 10, 1.25, 1, 2); scene.add(sl, sl.target); RIG.push(sl); }
 let FIT = null;
 function placeRig(on) {
   if (!FIT) { FIT = []; const M = new THREE.Matrix4(), v = new THREE.Vector3();
     for (const l of layers.filter(l => l.kind === 'light')) { const o = l.obj; if (!o.isInstancedMesh) continue;
       for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, M); FIT.push(v.setFromMatrixPosition(M).applyMatrix4(o.matrixWorld).clone()); } } }
-  const f = W.feet, c = on ? FIT.filter(p => p.y > f.y + 1.5 && p.y < f.y + 4.5).sort((a, b) => a.distanceToSquared(f) - b.distanceToSquared(f)).slice(0, 8) : [];
+  const f = W.feet, c = on ? FIT.filter(p => p.y > f.y + 1.5 && p.y < f.y + 4.5).sort((a, b) => a.distanceToSquared(f) - b.distanceToSquared(f)).slice(0, RIG.length) : [];
   RIG.forEach((sl, i) => { const p = c[i]; sl.intensity = p ? 5 : 0; if (!p) return;
     sl.position.set(p.x, p.y - .05, p.z); sl.target.position.set(p.x, p.y - 3, p.z); sl.target.updateMatrixWorld(); });
 }
@@ -1904,7 +1937,7 @@ window.sdAll = sdAll;
 if (!location.search.includes('export')) sdAll();
 // adaptive resolution: hold ~40 fps on any GPU. Each second the average frame time nudges the pixel ratio between
 // 0.55 and the screen's own (max 1.5); a still view is re-rendered at full sharpness after 0.6 s.
-const DRS = {max: Math.min(devicePixelRatio, 1.5), n: 0, acc: 0, last: 0, still: 0, cam: new THREE.Matrix4(), ao: true, moving: false};
+const DRS = {max: Math.min(devicePixelRatio, GAME ? 1.0 : 1.5), n: 0, acc: 0, last: 0, still: 0, cam: new THREE.Matrix4(), ao: true, moving: false};
 DRS.pr = DRS.max;                                    // learned ratio while moving; a still view always gets DRS.max
 function drs(t) {
   const dt = DRS.last ? t - DRS.last : 16; DRS.last = t; if (dt > 1500 || location.search.includes('export')) return;  // tab was hidden / export
@@ -1992,12 +2025,35 @@ function updPeople(t) {
   }
 }
 window.updPeople = updPeople;
+// fittings that would float: up to 1.6 m below a ceiling / slab they get two suspension cables (pendants); in an open
+// void (atrium, stairwell) with nothing within 1.6 m above they are removed
+{
+  const M = new THREE.Matrix4(), v = new THREE.Vector3(), rc = new THREE.Raycaster(), UPV = V3(0, 1, 0), cab = [];
+  const over = layers.filter(l => ['ceiling', 'slab', 'roof'].includes(l.kind) || l.kind === 'facade').map(l => l.obj);
+  let hung = 0, gone = 0;
+  for (const l of layers.filter(l => l.kind === 'light')) {
+    const o = l.obj; if (!o.isInstancedMesh) continue; if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+    const bb = o.geometry.boundingBox;
+    for (let i = 0; i < o.count; i++) {
+      o.getMatrixAt(i, M); const W2 = M.clone().premultiply(o.matrixWorld); v.set(0, bb.max.y, 0).applyMatrix4(W2);
+      rc.set(V3(v.x, v.y + 0.01, v.z), UPV); rc.far = 1.6; const h = rc.intersectObjects(over, false)[0];
+      if (h && h.distance < 0.08) continue;
+      if (!h) { M.makeTranslation(0, -1000, 0); o.setMatrixAt(i, M); gone++; continue; }
+      const ex = V3(bb.max.x * 0.8, 0, 0).applyMatrix4(W2).sub(V3(0, 0, 0).applyMatrix4(W2)), L = h.distance + 0.02;
+      for (const sgn of [-1, 1]) { const g = new THREE.CylinderGeometry(0.003, 0.003, L, 4); g.translate(v.x + ex.x * sgn, v.y + L / 2, v.z + ex.z * sgn); cab.push(g); }
+      hung++;
+    }
+    o.instanceMatrix.needsUpdate = true; o.computeBoundingBox && o.computeBoundingBox();
+  }
+  if (cab.length) { const m = new THREE.Mesh(mergeGeometries(cab), REAL.steel); m.userData = {ids: ['pendant cables']}; scene.add(m); }
+  console.log('[lights] pendant cables', hung, 'removed in voids', gone);
+}
 if (GAME) document.body.classList.add('game');
 window.G3 = {THREE, scene, camera, renderer, composer, W, startWalk, stopWalk, layers, D, PPL, PEOPLE, sun, hemi, amb, RIG, placeRig, GRADE, bloom, gtao,
   roomEnv, get skyEnv() { return skyEnv; }, EYE, WT, walkSets, SkeletonUtils, GLTFLoader, st, apply, V, G2, sunFrame, controls, fly, site, drs: DRS};
-renderer.setAnimationLoop(t => { drs(t); if (W.on) walkStep(t); else if (!W.hold) { if (anim) anim(t); controls.update(); } labels(); updPeople(t);
+renderer.setAnimationLoop(t => { if (window.PAUSE3D) return; drs(t); if (W.on) walkStep(t); else if (!W.hold) { if (anim) anim(t); controls.update(); } labels(); updPeople(t);
   if (window.GAME_TICK) window.GAME_TICK(t);
-  if (st.style === 'real') { gtao.enabled = !NOAO && (DRS.ao || !DRS.moving); GRADE.uniforms.t.value = (t % 1000) / 1000; composer.render(); } else renderer.render(scene, camera); });
+  if (st.style === 'real') { gtao.enabled = !NOAO && !GAME && (DRS.ao || !DRS.moving); GRADE.uniforms.t.value = (t % 1000) / 1000; composer.render(); } else renderer.render(scene, camera); });
 </script></body></html>"""
 
 if __name__ == "__main__":
