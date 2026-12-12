@@ -5,7 +5,7 @@ Coordination mode: every element in its agent / system colour (the Notion refere
 import json, math, random
 from collections import defaultdict
 from shapely.geometry import Polygon, LineString
-from shapely.geometry import Polygon, Point
+from shapely.geometry import Polygon, Point, box
 from shapely.ops import unary_union
 from ubt import brief as B
 from ubt.model import floor_global, lvl_z
@@ -200,14 +200,28 @@ def build_facade(E):
             L = math.hypot(seg[2] - seg[0], seg[3] - seg[1])
             mat = {"panel": "panel", "concrete": "concrete", "glass": "glass", "metal": "metal"}[w["meta"]["material"]]
             tip = f'{w["id"]} exterior wall - {w["meta"]["material"]}'
-            if mat == "glass":                              # curtain wall: pane + mullions + transoms
-                piece("glass", lv, "ARCH1", z, seg, 0, L, z0, z1, 0.03, tip=tip)
-                n = max(1, round(L / 1.5))
-                for k in range(n + 1):
-                    a = min(max(k * L / n - 0.03, 0), L - 0.06)
-                    piece("frame", lv, "ARCH1", z, seg, a, a + 0.06, z0, z1, 0.18, tip=tip)
-                for zz in (z0, z0 + 1.1, z1 - 0.06):
-                    piece("frame", lv, "ARCH1", z, seg, 0, L, zz, zz + 0.06, 0.14, tip=tip)
+            if mat == "glass":                              # curtain wall: pane + mullions + transoms, open at doors
+                ds = sorted((seg_span(seg, d["bb"]) + (d,) for d in DOOR_HOST.get(w["id"], [])), key=lambda c: c[0])
+                spans, pos = [], 0.0
+                for da, db, d in ds:
+                    if da > pos + 0.01:
+                        spans.append((pos, da))
+                    hd = d["bb"][5]                           # over the door: glass + transom, jamb posts either side
+                    piece("glass", lv, "ARCH1", z, seg, da, db, hd, z1, 0.03, tip=tip)
+                    piece("frame", lv, "ARCH1", z, seg, da, db, hd, hd + 0.08, 0.18, tip=f'{d["id"]} door head')
+                    for j in (da, db - 0.08):
+                        piece("frame", lv, "ARCH1", z, seg, j, j + 0.08, z0, z1, 0.18, tip=f'{d["id"]} door jamb')
+                    pos = max(pos, db)
+                if L > pos + 0.01:
+                    spans.append((pos, L))
+                for p0, p1 in spans:
+                    piece("glass", lv, "ARCH1", z, seg, p0, p1, z0, z1, 0.03, tip=tip)
+                    n = max(1, round((p1 - p0) / 1.5))
+                    for k in range(n + 1):
+                        a = min(max(p0 + k * (p1 - p0) / n - 0.03, p0), p1 - 0.06)
+                        piece("frame", lv, "ARCH1", z, seg, a, a + 0.06, z0, z1, 0.18, tip=tip)
+                    for zz in (z0, z0 + 1.1, z1 - 0.06):
+                        piece("frame", lv, "ARCH1", z, seg, p0, p1, zz, zz + 0.06, 0.14, tip=tip)
                 continue
             if mat in ("panel", "concrete", "metal") and lv in ("B", "G", "L1", "L2"):
                 side = inner_side(z, lv, seg)
@@ -229,7 +243,7 @@ def build_facade(E):
                     wpiece(mat, lv, z, seg, a, b, x["bb"][5], z1, t, lin, tip)
                     pos = max(pos, b)
                     continue
-                if x is not None and b > a and any(_ov3(x["bb"], d["bb"]) for d in DOORS):   # a door passes through this window
+                if x is not None and b > a and any(d["zone"] == x["zone"] and d["level"] == x["level"] and _ov3(x["bb"], d["bb"]) for d in DOORS):   # a door passes through this window
                     s0, s1 = z0 + x["meta"]["sill"], z0 + x["meta"]["head"]
                     wpiece(mat, lv, z, seg, a, b, z0, s0, t, lin, tip)
                     wpiece(mat, lv, z, seg, a, b, s1, z1, t, lin, tip)
@@ -343,30 +357,42 @@ def build_facade(E):
 
 
 def stair_pieces(s):
-    """Two flights + half landing, 0.30 going, ~0.17 risers."""
+    """Dog-leg stair (brief.stair_plan): two flights, full-width half landing, a solid spine wall between the flights
+    (so nobody steps off the upper flight into the well) and, on the top floor, a glass guard round the open well."""
     b, lv, z = s["bb"], s["level"], s["zone"]
     z0, z1 = b[2], b[5]
+    if s["meta"].get("flights", 2) == 0:                 # top landing: the flight below arrives here through the well
+        bl = {"L2": "L1", "L1": "G", "G": "B"}[lv]
+        sb = B.stair_bb((b[0] - 0.1, b[1] - 0.1, b[3] + 0.1, b[4] + 0.1), bl)
+        p = B.stair_plan(sb, sb[5] - sb[2])
+        mid, top = p["mid"], z0 + 1.1
+        piece("glass_in", lv, "ARCH1", z, [p["u_top"], mid, p["u_head"], mid], 0, p["u_head"] - p["u_top"], z0, top, 0.02,
+              tip="stairwell guard (glass)")
+        piece("glass_in", lv, "ARCH1", z, [p["u_head"], b[1], p["u_head"], mid], 0, mid - b[1], z0, top, 0.02,
+              tip="stairwell guard (glass)")
+        for seg in ([p["u_top"], mid, p["u_head"], mid], [p["u_head"], b[1], p["u_head"], mid]):
+            L = math.hypot(seg[2] - seg[0], seg[3] - seg[1])
+            piece("steel", lv, "ARCH1", z, seg, 0, L, top, top + 0.05, 0.06, tip="handrail")
+        return
     H = z1 - z0
-    n = max(2, round(H / 0.172))
-    n1 = n // 2
-    land = 1.4
-    mid = (b[1] + b[4]) / 2
-    run = n1 * 0.30
-    u_start = b[3] - land - run
+    p = B.stair_plan(b, H)
+    n, n1, mid, land = p["n"], p["n1"], p["mid"], B.STAIR_LAND
+    go = B.STAIR_GOING
     for k in range(n1):                               # flight 1: along +u on the low-v half
         zt = z0 + H * (k + 1) / n
-        ua = u_start + k * 0.30
-        piece("stair", lv, "ARCH1", z, [ua, (b[1] + mid) / 2, ua + 0.30, (b[1] + mid) / 2], 0, 0.30, zt - 0.2, zt,
+        ua = p["u_start"] + k * go
+        piece("stair", lv, "ARCH1", z, [ua, (b[1] + mid) / 2, ua + go, (b[1] + mid) / 2], 0, go, zt - 0.2, zt,
               mid - b[1] - 0.05, tip=f'{s["id"]} stair flight 1')
     zl = z0 + H * n1 / n
-    piece("stair", lv, "ARCH1", z, [b[3] - land, (b[1] + b[4]) / 2, b[3], (b[1] + b[4]) / 2], 0, land, zl - 0.2, zl,
+    piece("stair", lv, "ARCH1", z, [p["u_land"], (b[1] + b[4]) / 2, b[3], (b[1] + b[4]) / 2], 0, land, zl - 0.2, zl,
           b[4] - b[1], tip="half landing")
     for k in range(n - n1):                           # flight 2: back along -u on the high-v half
         zt = zl + H * (k + 1) / n
-        ua = b[3] - land - (k + 1) * 0.30
-        piece("stair", lv, "ARCH1", z, [ua, (mid + b[4]) / 2, ua + 0.30, (mid + b[4]) / 2], 0, 0.30, zt - 0.2, zt,
+        ua = p["u_land"] - (k + 1) * go
+        piece("stair", lv, "ARCH1", z, [ua, (mid + b[4]) / 2, ua + go, (mid + b[4]) / 2], 0, go, zt - 0.2, zt,
               b[4] - mid - 0.05, tip=f'{s["id"]} stair flight 2')
-    piece("steel", lv, "ARCH1", z, [u_start, mid, b[3] - land, mid], 0, run, zl + 0.9, zl + 0.95, 0.05, tip="handrail")
+        # spine wall under flight 2, up to balustrade height above it (one piece per tread, stepped)
+        piece("lining", lv, "ARCH1", z, [ua, mid, ua + go, mid], 0, go, z0, zt + 0.95, 0.1, tip="stair spine wall")
 
 
 def door_leaves(d):
@@ -666,12 +692,18 @@ def main():
                        r(math.radians(B.ZONES[e["zone"]]["angle"]), 4)])
         g["ids"].append(f'{e["id"]} {t}{(" " + e["system"]) if e.get("system") else ""}{(" - " + e["meta"]["kind"]) if e["meta"].get("kind") else ""}')
     rooms = []
+    BELOW = {"G": "B", "L1": "G", "L2": "L1"}
     for e in E:
         if e["type"] == "room":
-            pts = [B.to_global(e["zone"], u, v) for u, v in e["meta"]["pts"]]
             t = e["meta"]["rtype"]
-            rooms.append(dict(l=e["level"], z=r(e["bb"][2]), c=ROOM_FILL.get(t, "#eee"), f=FLOOR_REAL.get(t, "#c9cbcc"),
-                              n=e["meta"]["name"], a=e["meta"]["area"], p=[[r(x, 2), r(y, 2)] for x, y in pts]))
+            P = Polygon(e["meta"]["pts"]).buffer(0)
+            if e["zone"] == "C" and e["level"] in BELOW:       # no floor over the stairwell rising from below
+                for w in B.stair_well(BELOW[e["level"]]):
+                    P = P.difference(box(*w))
+            for g in [q for q in getattr(P, "geoms", [P]) if q.area > 0.05]:
+                gl = lambda ring: [[r(x, 2), r(y, 2)] for x, y in (B.to_global(e["zone"], u, v) for u, v in ring.coords)]
+                rooms.append(dict(l=e["level"], z=r(e["bb"][2]), c=ROOM_FILL.get(t, "#eee"), f=FLOOR_REAL.get(t, "#c9cbcc"),
+                                  n=e["meta"]["name"], a=e["meta"]["area"], p=gl(g.exterior), h=[gl(h) for h in g.interiors]))
     apron, site = site_data()
     trees = []
     pieces = [dict(k=f"{m}|{lv}|{o}", m=v, ids=TIP[(m, lv, o)]) for (m, lv, o), v in PIECES.items()]
@@ -764,6 +796,12 @@ table{width:100%;border-collapse:collapse;font-size:11.5px}td{padding:1px 0}td:l
 <div class="lbl" id="lb0">STRUCTURE<small></small></div><div class="lbl" id="lb1">MEP<small></small></div><div class="lbl" id="lb2">ARCHITECTURE<small></small></div>
 <div id="card"></div>
 <div id="hud" style="position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:rgba(29,35,43,.82);color:#fff;padding:7px 14px;border-radius:8px;font-size:12px;display:none;white-space:nowrap"></div>
+<div id="spd" style="position:fixed;left:50%;bottom:52px;transform:translateX(-50%);background:rgba(29,35,43,.82);color:#fff;padding:4px 6px;border-radius:8px;font-size:12px;display:none;white-space:nowrap;gap:4px;align-items:center">
+  <span style="opacity:.7;padding:0 6px">Speed</span>
+  <button data-spd="0">1× walk</button><button data-spd="1">2× brisk</button><button data-spd="2">4× jog</button><button data-spd="3">8× fast</button>
+</div>
+<style>#spd button{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.25);border-radius:6px;padding:3px 8px;font:inherit;cursor:pointer}
+#spd button.on{background:#fff;color:#1d232b;border-color:#fff}</style>
 <div id="cross" style="position:fixed;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:#fff;box-shadow:0 0 0 1px #0006;display:none;pointer-events:none"></div>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"}}</script>
 <script type="module">
@@ -1011,7 +1049,7 @@ for (const p of D.polys) {
 }
 // ---- room floors (epoxy) ----
 for (const r of D.rooms) {
-  const geo = new THREE.ShapeGeometry(shape(r.p)); geo.rotateX(-Math.PI/2); geo.translate(0, r.z + 0.012, 0);
+  const geo = new THREE.ShapeGeometry(shape(r.p, r.h || [])); geo.rotateX(-Math.PI/2); geo.translate(0, r.z + 0.012, 0);
   const lin = c => c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
   const amph = r.f === '#4b4f55';
   const base = amph ? [78, 82, 88] : [196, 196, 192], tc = new THREE.Color(r.f);   // tc is linear already
@@ -1510,7 +1548,12 @@ function placeRig(on) {
   RIG.forEach((sl, i) => { const p = c[i]; sl.intensity = p ? 5 : 0; if (!p) return;
     sl.position.set(p.x, p.y - .05, p.z); sl.target.position.set(p.x, p.y - 3, p.z); sl.target.updateMatrixWorld(); });
 }
-const hud = document.getElementById('hud'), cross = document.getElementById('cross');
+const hud = document.getElementById('hud'), cross = document.getElementById('cross'), spd = document.getElementById('spd');
+// walking speed: 1x = 1.4 m/s (normal walk), 2x / 4x / 8x to cross the campus quickly; Shift doubles whatever is set
+const SPEEDS = [1, 2, 4, 8];
+const setSpeed = i => { W.spd = Math.max(0, Math.min(SPEEDS.length - 1, i)); spd.querySelectorAll('button').forEach(b => b.classList.toggle('on', +b.dataset.spd === W.spd)); };
+spd.querySelectorAll('button').forEach(b => b.addEventListener('click', e => { e.stopPropagation(); setSpeed(+b.dataset.spd); b.blur(); }));
+spd.addEventListener('mousedown', e => e.stopPropagation());
 const W = {on:false, feet:new THREE.Vector3(), yaw:0, pitch:0, vy:0, keys:{}, drag:false, room:''};
 const EYE = 1.62, RAD = 0.3, STEP = 0.45;
 const visitEl = document.getElementById('visit');            // grouped one-click destinations (walk mode)
@@ -1529,13 +1572,16 @@ function startWalk(s) {
   W.on = true; anim = null; controls.enabled = false; camera.near = 0.05; camera.fov = 62; camera.updateProjectionMatrix();
   W.feet.copy(G2(s.p[0], s.p[1], s.z + 0.02)); W.pitch = 0; W.vy = 0;
   { const dx = s.f[0] - s.p[0], dz = -(s.f[1] - s.p[1]); W.yaw = Math.atan2(-dx, -dz); }
-  amb.intensity = 0.18; scene.environmentIntensity = 0.75; hud.style.display = 'block'; cross.style.display = 'block'; sunFrame(W.feet, 28);
+  amb.intensity = 0.18; scene.environmentIntensity = 0.75; hud.style.display = 'block'; spd.style.display = 'flex'; setSpeed(W.spd || 0); cross.style.display = 'block'; sunFrame(W.feet, 28);
   document.querySelectorAll('[data-v]').forEach(b => b.classList.toggle('on', b.dataset.v === 'walk'));
 }
 function stopWalk() { W.on = false; controls.enabled = true; amb.intensity = 0; placeRig(false); scene.environmentIntensity = 0.9; if (skyEnv) { scene.environment = skyEnv; scene.environmentRotation.y = scene.backgroundRotation.y; } sunFrame(C, 95); camera.near = 0.3; camera.fov = 38; camera.updateProjectionMatrix();
-  hud.style.display = 'none'; cross.style.display = 'none'; if (document.pointerLockElement) document.exitPointerLock(); }
+  hud.style.display = 'none'; spd.style.display = 'none'; cross.style.display = 'none'; if (document.pointerLockElement) document.exitPointerLock(); }
 V.walk = () => startWalk();
 addEventListener('keydown', e => { if (!W.on) return; W.keys[e.code] = true; if (e.code === 'Escape') { stopWalk(); st.view = 'ext'; V.ext(); }
+  const dg = /^(Digit|Numpad)([1-4])$/.exec(e.code); if (dg) setSpeed(+dg[2] - 1);
+  if (e.code === 'Equal' || e.code === 'NumpadAdd') setSpeed(W.spd + 1);
+  if (e.code === 'Minus' || e.code === 'NumpadSubtract') setSpeed(W.spd - 1);
   if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code)) e.preventDefault(); });
 addEventListener('keyup', e => { W.keys[e.code] = false; });
 canvas.addEventListener('mousedown', e => { if (!W.on) return; W.drag = true; if (canvas.requestPointerLock) try { canvas.requestPointerLock(); } catch (_) {} });
@@ -1602,13 +1648,14 @@ function blocked(from, dir, dist) {
   }
   return false;
 }
+window.WT = {floorAt: p => floorAt(p), blocked: (f, d, l) => blocked(f, d, l), near: p => { WS = walkSets(p); return WS; }};   // used by the walk-connectivity test
 let lastT = performance.now();
 function walkStep(t) {
   const dt = Math.min(0.05, (t - lastT) / 1000); lastT = t;
   if (!W.on) return;
   if (!WS || Math.hypot(WS.c.x - W.feet.x, WS.c.z - W.feet.z) > 3 || Math.abs(WS.c.y - W.feet.y) > .25) { WS = walkSets(W.feet); wsT = t; }
   else if (t - wsT > 1000) { wsT = t; if (WS.sig !== layers.filter(l => l.obj.visible).length + ':' + site.visible) WS = walkSets(W.feet); }
-  const k = W.keys, run = k.ShiftLeft || k.ShiftRight ? 3.2 : 1.4;
+  const k = W.keys, run = 1.4 * SPEEDS[W.spd || 0] * (k.ShiftLeft || k.ShiftRight ? 2 : 1);
   let f = (k.KeyW || k.ArrowUp ? 1 : 0) - (k.KeyS || k.ArrowDown ? 1 : 0);
   let s = (k.KeyD ? 1 : 0) - (k.KeyA ? 1 : 0);
   if (k.ArrowLeft) W.yaw += 1.8 * dt; if (k.ArrowRight) W.yaw -= 1.8 * dt;
@@ -1616,12 +1663,15 @@ function walkStep(t) {
   const mv = fw.multiplyScalar(f).add(rt.multiplyScalar(s));
   if (mv.lengthSq() > 0) {
     mv.normalize().multiplyScalar(run * dt);
-    for (const ax of ['x', 'z']) {
-      const d = V3(0, 0, 0); d[ax] = mv[ax];
-      const L = Math.abs(d[ax]); if (L < 1e-6) continue;
-      if (!blocked(W.feet, d.clone().normalize(), L)) {
-        const np = W.feet.clone().add(d); const fl = floorAt(np);
-        if (fl) W.feet.copy(np);
+    const n = Math.max(1, Math.ceil(mv.length() / 0.2)); mv.divideScalar(n);   // fast: short sub-steps, every one collision-checked
+    for (let i = 0; i < n; i++) {
+      for (const ax of ['x', 'z']) {
+        const d = V3(0, 0, 0); d[ax] = mv[ax];
+        const L = Math.abs(d[ax]); if (L < 1e-6) continue;
+        if (!blocked(W.feet, d.clone().normalize(), L)) {
+          const np = W.feet.clone().add(d); const fl = floorAt(np);
+          if (fl) { W.feet.copy(np); if (n > 1 && Math.abs(fl.point.y - W.feet.y) < STEP) { W.feet.y = fl.point.y; W.vy = 0; } }   // fast: stay on each tread
+        }
       }
     }
   }
@@ -1640,7 +1690,7 @@ function walkStep(t) {
     scene.environment = inside || !skyEnv ? roomEnv : skyEnv; scene.environmentIntensity = inside ? 0.45 : 0.9; placeRig(inside);
     scene.environmentRotation.y = inside ? 0 : scene.backgroundRotation.y; amb.intensity = inside ? 0.08 : 0.1; }
   camera.rotation.set(W.pitch, W.yaw, 0, 'YXZ');
-  hud.innerHTML = `<b>${W.room || 'outside'}</b> &nbsp;·&nbsp; floor ${(W.feet.y).toFixed(2)} m &nbsp;·&nbsp; W A S D move · drag / click to look · Shift run · Esc exit`;
+  hud.innerHTML = `<b>${W.room || 'outside'}</b> &nbsp;·&nbsp; floor ${(W.feet.y).toFixed(2)} m &nbsp;·&nbsp; W A S D move · drag / click to look · 1-4 or +/- speed (${SPEEDS[W.spd || 0]}×) · Shift ×2 · Esc exit`;
 }
 window.MODEL_BOUNDS = () => Object.fromEntries(Object.entries(MODELS).map(([k, ps]) => [k, ps.map(q => { q.geo.computeBoundingBox(); return q.geo.boundingBox; })]));
 window.W = W; window.startWalk = startWalk; window.camera = camera; window.controls = controls; window.fly = fly; window.scene = scene; window.THREE = THREE; window.layers = layers; window.walkStep = walkStep;

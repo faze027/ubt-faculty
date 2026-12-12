@@ -64,10 +64,10 @@ ROOMS = [
 # core, all four levels [D]: two stairs + two WC rooms at the back of the gallery block
 WC_BLOCK = (23.2, 3.15, 29.05, 10.85)                # [M] p18-20 (block 585 x 770)
 CORE = [                                             # stairs are open to the hall [D]
-    ("Stair 1", "stair", 25.4, 0.25, 29.05, 3.15),
+    ("Stair 1", "stair", *B.STAIR_CORES[0]),
     ("WC women", "wc", 23.45, 3.4, 29.05, 6.92),
     ("WC men + accessible", "wc", 23.45, 7.17, 29.05, 10.6),
-    ("Stair 2", "stair", 25.4, 10.85, 29.05, 13.85),
+    ("Stair 2", "stair", *B.STAIR_CORES[1]),
 ]
 HALL_C = {"B": "Basement hall", "G": "Entrance hall + gallery", "L1": "Gallery L1", "L2": "Gallery L2"}
 END_ROOM_LEVELS = ("B", "L2")                  # end room spans the wing; corridor stops at u = 8.25
@@ -170,12 +170,14 @@ def draft(m):
         for name, typ, u0, v0, u1, v1 in CORE:
             _room(m, "C", lv, name, typ, clip_room("C", lv, u0, v0, u1, v1), 0)
             if typ == "stair":
-                m.add(OWNER, "stair", "C", lv, [u0 + 0.1, v0 + 0.1, z0, u1 - 0.1, v1 - 0.1, z1],
-                      flights=2, landing="u1")
+                top = lv == B.STAIR_TOP                     # top floor: landing + guard round the well, roof by hatch
+                m.add(OWNER, "stair", "C", lv, B.stair_bb((u0, v0, u1, v1), lv),
+                      flights=0 if top else 2, landing="top landing" if top else "u1")
         _partitions(m, lv)
     _amphitheatre(m)
     _envelope(m)
     _seam_walls(m)
+    _amph_link(m)
 
 
 def _partitions(m, lv):
@@ -270,6 +272,33 @@ def _amphitheatre(m):
     # stage
     m.add(OWNER, "furniture", "A", "G", [0.4, 4.0, B.AMPH_FLOOR[0], 3.6, 13.4, B.AMPH_FLOOR[0] + 0.6],
           kind="stage", room=a)
+
+
+def _amph_link(m):
+    """[design change] [D] p17 says the foyer strip links to the west wing, but the blocks meet at 13.5 deg and leave a
+    ~1.3 m outdoor gap with a solid wall on both sides. Glazed link (W zone): door at the end of the G corridor, floor,
+    roof slab, glass sides, door into the foyer."""
+    zg, zt = lvl_z("G")
+    wv0, wv1 = 7.05, 9.45                                    # inside the W/G circulation band (6.85-9.65)
+    uf = B.ZONES["A"]["L"]                                   # outer face of the foyer glass (A local u)
+    ends = []
+    for wv in (wv0, wv1):
+        av = B.to_local("A", *B.to_global("W", 0.0, wv))[1]
+        ends.append(B.to_local("W", *B.to_global("A", uf, av)))
+    poly = Polygon([(0.0, wv0), (0.0, wv1), ends[1], ends[0]])
+    _room(m, "W", "G", "Link to amphitheatre", "corridor", poly, 0)
+    x0, y0, x1, y1 = poly.bounds
+    ring = [list(map(lambda c: round(c, 3), p)) for p in poly.exterior.coords]
+    m.add("STRUCT1", "slab", "W", "G", [x0, y0, zg - 0.2, x1, y1, zg], pts=ring, holes=[], kind="link floor")
+    m.add("STRUCT1", "slab", "W", "G", [x0, y0, zt - B.SLAB_T, x1, y1, zt], pts=ring, holes=[], kind="link roof")
+    for (pu, pv) in ends:                                    # glass sides
+        seg = [pu, pv, 0.0, wv0 if pv < (wv0 + wv1) / 2 else wv1]
+        L = math.hypot(seg[2] - seg[0], seg[3] - seg[1])
+        m.add(OWNER, "wall", "W", "G", [min(seg[0], seg[2]) - 0.05, min(seg[1], seg[3]) - 0.05, zg, max(seg[0], seg[2]) + 0.05,
+              max(seg[1], seg[3]) + 0.05, zt], fire=False, kind="exterior", material="glass", seg=seg, t=0.1, length=round(L, 2), mullion=1.5)
+    _door(m, "W", "G", "v", (wv0 + wv1) / 2 - 0.9, 0.125, 1.8, -1, kind="double door")
+    av0, av1 = (B.to_local("A", *B.to_global("W", 0.0, wv))[1] for wv in (wv0, wv1))
+    _door(m, "A", "G", "v", (av0 + av1) / 2 - 0.9, 19.825, 1.8, 1, kind="double door")
 
 
 def _seg_of(a0, b0, a1, b1):
@@ -553,6 +582,7 @@ def _envelope(m):
               [min(seg[0], seg[2]) - 0.05, min(seg[1], seg[3]) - 0.05, zg, max(seg[0], seg[2]) + 0.05,
                max(seg[1], seg[3]) + 0.05, zg + 3.0], kind="vestibule", seg=seg, mullion=1.0)
     _door(m, "C", "G", "v", 5.65, 6.0, 1.8, -1, kind="sliding glass door")
+    _door(m, "C", "G", "v", 5.65, 8.125, 1.8, -1, kind="sliding glass door")   # inner leaf of the draught lobby, into the hall
     m.add(OWNER, "site", "C", "G", [2.0, 1.5, 0.0, 8.0, 11.6, zg], kind="entrance plateau", material="stone")
     m.add(OWNER, "site", "C", "G", [-6.0, 1.5, 0.0, 2.0, 3.1, zg], kind="ramp 1:12", material="stone")
     m.add(OWNER, "site", "C", "G", [0.6, 3.5, 0.0, 2.0, 9.6, zg], kind="steps 4 x 150", material="stone")

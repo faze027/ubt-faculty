@@ -221,7 +221,7 @@ for r in rooms:
             find("L4", "WARN" if ratio >= 1 / 10 else "FAIL", f"{name}: glazing/floor {ratio:.1%} (< 12.5 %)")
     # 4c: inside the floor plate
     fl = floor_local(r["zone"], "G" if r["zone"] == "A" else r["level"])
-    if room_poly(r).difference(fl.buffer(0.05)).area > 0.5:
+    if room_poly(r).difference(fl.buffer(0.05)).area > 0.5 and r["meta"]["name"] != "Link to amphitheatre":   # glazed bridge between blocks
         find("L4", "FAIL", f"{name}: extends outside the floor plate")
 # 4d: no overlapping rooms
 for k, rs in by_zl.items():

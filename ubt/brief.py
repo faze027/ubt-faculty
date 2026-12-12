@@ -80,6 +80,47 @@ def void(level):
     """Opening in the slab that forms the floor of `level` (gallery atrium)."""
     return GALLERY_VOID_L1 if level == "L1" else GALLERY_VOID
 
+
+# ---------------- Stairs [D] core: two stacked dog-leg stairs, open to the hall -------------------
+STAIR_CORES = ((25.4, 0.25, 29.05, 3.15), (25.4, 10.85, 29.05, 13.85))   # C local u0, v0, u1, v1 of the stair rooms
+STAIR_TOP = "L2"              # [A] the stairs serve B-L2; the roof is reached by a maintenance hatch, not a flight
+STAIR_GOING, STAIR_LAND, STAIR_HEADROOM = 0.30, 1.40, 2.20   # [A] going, half landing, clear headroom (incl. 0.2 m soffit)
+
+
+def stair_plan(bb, H):
+    """Plan of one dog-leg flight pair inside stair bb (u0, v0, z0, u1, v1, z1): flight 1 rises along +u on the
+    low-v half to a full-width half landing at u1, flight 2 returns along -u on the high-v half. With 22 risers the
+    run is 4.7 m, so the flights start ~1.2 m out in the hall (the stair is open to it [D])."""
+    n = max(2, round(H / 0.172))
+    n1 = n // 2
+    r = H / n
+    mid = (bb[1] + bb[4]) / 2
+    u_land = bb[3] - STAIR_LAND
+    u_start = u_land - n1 * STAIR_GOING              # foot of flight 1
+    u_top = u_land - (n - n1) * STAIR_GOING          # head of flight 2 (arrival on the floor above)
+    u_head = u_start + (H - STAIR_HEADROOM) / r * STAIR_GOING   # over flight 1 beyond this, the slab above is too low
+    return dict(n=n, n1=n1, r=r, mid=mid, u_land=u_land, u_start=u_start, u_top=u_top, u_head=u_head)
+
+
+def stair_bb(core, level):
+    u0, v0, u1, v1 = core
+    z0 = LEVEL[level]["ffl"]
+    return [u0 + 0.1, v0 + 0.1, z0, u1 - 0.1, v1 - 0.1, z0 + LEVEL[level]["h"]]
+
+
+def stair_well(level):
+    """Openings (C local boxes u0, v0, u1, v1) in the slab over `level` for the stairs rising from it: the whole
+    upper flight + landing, and flight 1 where the soffit would be below head height. None over the top floor."""
+    if level not in LEVEL or level == STAIR_TOP:
+        return []
+    out = []
+    for core in STAIR_CORES:
+        b = stair_bb(core, level)
+        p = stair_plan(b, b[5] - b[2])
+        out.append((p["u_top"], p["mid"], b[3], b[4]))            # flight 2 + landing
+        out.append((p["u_head"], b[1], b[3], p["mid"]))           # flight 1 under the low slab + landing
+    return out
+
 # ---------------- Ceilings [D] section: "300" clear in B/L1/L2, void 50+10 cm -------
 CEIL = {"B": 3.00, "G": 2.60, "L1": 3.00, "L2": 3.00}      # G is [A]: 3.20 f-t-f is tight
 CEIL_CORR = {"B": 2.80, "G": 2.40, "L1": 2.80, "L2": 2.80}  # [A]

@@ -42,6 +42,11 @@ def draft(m):
             poly = poly.difference(box(gu0, gv0, gu1, gv1))     # gallery open to the roof
             if poly.geom_type != "Polygon":
                 poly = max(poly.geoms, key=lambda g: g.area)
+        if rm["zone"] == "C":
+            for w in B.stair_well(lv):                          # the flight above rises through here
+                poly = poly.difference(box(*w))
+            if poly.geom_type != "Polygon":
+                poly = max(poly.geoms, key=lambda g: g.area)
         x0, y0, x1, y1 = poly.bounds
         m.add(OWNER, "ceiling", rm["zone"], lv, [x0, y0, z0 + h, x1, y1, z0 + h + 0.03],
               room=rm["id"], h=h, pts=[list(p) for p in poly.exterior.coords], kind="mineral fibre tile")

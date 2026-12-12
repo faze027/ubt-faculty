@@ -3,6 +3,7 @@ Quantities come from ubt/services.py (EN 16798 / EN 12464 / EN 12831 / BS 5839 /
 Every ceiling terminal claims its own 600 grid slot through CeilingSlots, so nothing shares a tile."""
 import math
 from shapely.geometry import Point, box as sbox
+from shapely.ops import unary_union
 from .. import brief as B
 from .. import services as SV
 from ..model import lvl_z, grid_pts
@@ -18,6 +19,8 @@ class CeilingSlots:
         self.m, self.rm = m, rm
         self.poly = room_poly(rm)
         self.inner = self.poly.buffer(-0.45)
+        wells = [sbox(*w) for w in B.stair_well(rm["level"])] if rm["zone"] == "C" else []
+        self.well = unary_union(wells) if wells else None        # open stairwell: nothing to fix to
         self.taken = [sbox(e["bb"][0], e["bb"][1], e["bb"][3], e["bb"][4]) for e in m.els.values()
                       if e["type"] in CEIL_T and e["zone"] == rm["zone"] and e["level"] == rm["level"]
                       and self.poly.buffer(0.3).intersects(sbox(e["bb"][0], e["bb"][1], e["bb"][3], e["bb"][4]))]
@@ -25,6 +28,8 @@ class CeilingSlots:
     def free(self, u, v, half, clear=0.12, avoid=()):
         f = sbox(u - half, v - half, u + half, v + half)
         if not self.inner.buffer(0.15).contains(f):
+            return False
+        if self.well is not None and f.buffer(0.05).intersects(self.well):
             return False
         if any(f.distance(t) < clear for t in self.taken):
             return False
@@ -365,6 +370,10 @@ def mep2(m, owner="MEP2", relight=True):
                     m.add(owner, "light", zone, lv, [s[0] - 0.3, s[1] - 0.3, zc - 0.02, s[0] + 0.3, s[1] + 0.3, zc + 0.08], system="LTG", room=rm["id"],
                           kind=f"LED panel 600 {SV.PANEL_LM} lm 4000 K", lux=n["lux"], src="[EN12464]")
                     placed += 1
+            if not placed and n["lights"]:                     # ceiling full (tiny link / sliver): one pendant below it
+                rp = poly.representative_point()
+                m.add(owner, "light", zone, lv, [rp.x - 0.3, rp.y - 0.08, zc - 0.55, rp.x + 0.3, rp.y + 0.08, zc - 0.45], system="LTG", room=rm["id"],
+                      kind="LED linear pendant 3000 lm 4000 K", lux=n["lux"], src="[EN12464]")
         slots = CeilingSlots(m, rm)
         # -- smoke detection: every point within 7.5 m of a detector, >= 1 m from supply diffusers --
         dets = [((e["bb"][0] + e["bb"][3]) / 2, (e["bb"][1] + e["bb"][4]) / 2) for e in m.els.values() if e["type"] == "detector" and e["meta"].get("room") == rm["id"]]
@@ -397,9 +406,15 @@ def mep2(m, owner="MEP2", relight=True):
             k = max(1, math.ceil(rm["meta"]["area"] / 60.0)) if t not in ("corridor", "stair", "lobby") else max(1, math.ceil(poly.length / 2 / 10.0))
             for i in range(max(0, k - _count(m, rm, "emergency"))):
                 g = grid_pts(poly, max(3.0, math.sqrt(rm["meta"]["area"] / k))) or [(poly.centroid.x, poly.centroid.y)]
-                s = slots.claim(*g[(i * 3) % len(g)], 0.15, reach=3.0)
+                well = t == "stair" and zone == "C" and B.stair_well(lv)   # ceiling mostly open well: wall bulkhead
+                s = None if well else slots.claim(*g[(i * 3) % len(g)], 0.15, reach=3.0)
                 if s:
                     m.add(owner, "emergency", zone, lv, [s[0] - 0.08, s[1] - 0.08, zc - 0.05, s[0] + 0.08, s[1] + 0.08, zc], room=rm["id"], kind="recessed emergency downlight 160 mm, 3 h", src="[EN1838]")
+                elif well:                                 # on the wall over the foot of flight 1
+                    u0r, v0r = poly.bounds[0], poly.bounds[1]
+                    ze = lvl_z(lv)[1] - B.SLAB_T - 0.25
+                    m.add(owner, "emergency", zone, lv, [u0r + 0.35 + i * 0.5, v0r, ze - 0.15, u0r + 0.65 + i * 0.5, v0r + 0.08, ze], room=rm["id"],
+                          kind="wall emergency bulkhead, 3 h", wall=True, src="[EN1838]")
             if not _count(m, rm, "exit sign"):
                 ds = _doors(m, rm)[:3]
                 for d in ds:

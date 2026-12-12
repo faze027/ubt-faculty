@@ -30,6 +30,11 @@ def check(D=None, tol=0.12):
     D = D or load()
     boxes = [(rect(a), a[1] - a[4] / 2, a[1] + a[4] / 2, 0.30 if p["k"].split("|")[0] in ("glass", "frame") else tol)
              for p in D["pieces"] if p["k"].split("|")[0] in SOLID for a in p["m"]]       # glass sits back in its reveal
+    for d in json.load(open("out/model.json"))["elements"]:      # a door in the outer wall is an opening, not a hole
+        if d["type"] == "door":
+            b = d["bb"]
+            boxes.append((Polygon([B.to_global(d["zone"], u, v) for u, v in ((b[0], b[1]), (b[3], b[1]), (b[3], b[4]), (b[0], b[4]))]),
+                          b[2], b[5], 0.30))
     out = []
     for lv in ("G", "L1", "L2"):
         z0, z1 = lvl_z(lv)

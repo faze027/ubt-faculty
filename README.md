@@ -136,11 +136,21 @@ Checks are box-based (AABB), like a first-pass Navisworks run. A Revit or IFC mo
 2. Open `http://localhost:8765/viewer.html`.
 3. Click **8 - Walk inside**, or choose a room from **Go to a room…**.
 4. Controls:
-   - **W A S D** to move, **Shift** to run
+   - **W A S D** to move
+   - speed: **1 2 3 4** keys, **+ / -**, or the Speed bar: 1× walk (1.4 m/s), 2×, 4×, 8× (11 m/s); **Shift** doubles it
    - drag or click to look around
    - **Esc** to exit
 
-Walls, furniture and glass block you. You can climb stairs and the amphitheatre tiers.
+Walls, furniture and glass block you at every speed: fast movement is split into 0.2 m steps, each one collision-checked. You can climb stairs and the amphitheatre tiers.
+
+**Getting everywhere (rev 08).**
+- The C-block slabs now have real stairwell openings (`brief.stair_well`). Both dog-leg stairs run B → G → L1 → L2. The L2 landing has a glass guard and handrail around the well.
+- Emergency lights in the stair rooms are wall-mounted, because the ceiling over the well is gone.
+- The glazed entrance lobby has its inner sliding door into the hall.
+- A short glazed link, a design change, joins the end of the west-wing G corridor to the amphitheatre foyer. The thesis shows the two blocks touching at 13.5°, with solid walls on both sides.
+- `tools/walk_test.js` checks this with the viewer's own walk code. Run it from the page console: `await import('./walk_test.js'); await WTEST.all()`. It needs `out/walk_test.json`, made by `python tools/walk_check_data.py`. Last result:
+  - 12/12 flights up and down.
+  - All 59 rooms reachable from the entrance, and back.
 
 **Deep links:**
 - `#walk=N` opens at room spot N.

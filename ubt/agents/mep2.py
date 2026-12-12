@@ -136,9 +136,17 @@ def fix(m, issues):
             while len(grid_pts(poly, step, margin=step / 2)) < need and step > 0.9:
                 step -= 0.2
             zc = _ceil_z(m, rm)
-            for (u, v) in grid_pts(poly, step):
-                m.add(OWNER, "light", rm["zone"], rm["level"], [u - 0.3, v - 0.3, zc - 0.02, u + 0.3, v + 0.3, zc + 0.08],
-                      system="LTG", room=rm["id"])
+            pts = grid_pts(poly, step) or [(poly.representative_point().x, poly.representative_point().y)]   # slivers: one in the middle
+            slots = RS.CeilingSlots(m, rm)
+            for (u, v) in pts:
+                c = slots.claim(u, v, 0.3, clear=0.03, reach=4.0)
+                if c:
+                    u, v = c
+                    m.add(OWNER, "light", rm["zone"], rm["level"], [u - 0.3, v - 0.3, zc - 0.02, u + 0.3, v + 0.3, zc + 0.08],
+                          system="LTG", room=rm["id"])
+                else:                                         # ceiling full: pendant hung below the terminals
+                    m.add(OWNER, "light", rm["zone"], rm["level"], [u - 0.3, v - 0.08, zc - 0.55, u + 0.3, v + 0.08, zc - 0.45],
+                          system="LTG", room=rm["id"], kind="LED linear pendant 3000 lm 4000 K")
             done += 1
         elif r == "R20":
             rm = m.els[it["a"]]

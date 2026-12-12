@@ -56,6 +56,9 @@ def draft(m):
             if zone == "C" and lv in ("G", "L1", "L2"):
                 gu0, gu1, gv0, gv1 = B.void({"G": "L1", "L1": "L2", "L2": "ROOF"}[lv])
                 top = top.difference(box(gu0, gv0, gu1, gv1))
+            if zone == "C":
+                for w in B.stair_well(lv):                      # open stairwell: the flight above rises through it
+                    top = top.difference(box(*w))
             if top.geom_type != "Polygon":
                 top = max(top.geoms, key=lambda q: q.area)
             x0, y0, x1, y1 = top.bounds
