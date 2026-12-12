@@ -155,6 +155,11 @@ Interior finishes and furniture are listed in `ubt/finishes.py`, with sources. T
 - **Free assets only:** Poly Haven CC0 textures + HDRI (listed in `out/assets/SOURCES.md`), three.js (MIT); everything else is procedural. The ground is plain grey (no grass/trees).
 - Rebuild: `python run.py && python viewer.py && python tools/audit.py` (the L6 self-test needs the preview server on :8765).
 
+## Rev 11: realism + speed (viewer)
+- **Light:** Khronos PBR Neutral tone mapping (photographic contrast, true colour); indoors, eight 4000 K downlights follow you and sit in the nearest real ceiling fittings, so desks get pools of light and rooms fall off naturally instead of a flat fill; stronger contact shadows (GTAO).
+- **Landscape:** the lawn no longer ends in a hard line: low hills, a belt of ~320 distant trees (cards rendered from the real tree models) and exponential haze; the lawn has drier and greener patches.
+- **Speed:** collision checks only the triangles within 8 m of you (69 ms to 2 ms per step); site trees 13x lighter; shadows redrawn only when something changes; glass no longer re-renders the scene; resolution adapts to hold the frame rate on laptop GPUs and goes back to full sharpness when you stop.
+
 ## Photoreal stills in Blender (free)
 Everything here is free: Blender (GPL), Cycles, the CC0 Poly Haven textures and HDRI, and three.js (MIT).
 1. **Export.** Start the helper server: `python tools/export_server.py` (port 8766, localhost only). Then open `http://localhost:8766/viewer.html?export`.

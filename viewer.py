@@ -786,12 +786,13 @@ const CEIL_KINDS = ['light','diffuser','grille','detector','sensor','ap','emerge
 const DISC = {STRUCT1:0, STRUCT2:0, MEP1:1, MEP2:1, ARCH1:2, ARCH2:2};     // exploded layers (top -> bottom)
 const canvas = document.getElementById('c');
 const renderer = new THREE.WebGLRenderer({canvas, antialias:true, preserveDrawingBuffer:true});
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-renderer.toneMapping = THREE.AgXToneMapping; renderer.toneMappingExposure = 0.92;
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = 0.82;   // Khronos PBR Neutral: photographic contrast, true colour
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true;   // nothing moves: redraw shadows only when the sun box, the view set-up or the scene changes
 const scene = new THREE.Scene();
-const SKY = new THREE.Color('#d9e4ee'); scene.background = SKY; scene.fog = new THREE.Fog(SKY, 140, 1300);
+const SKY = new THREE.Color('#d9e4ee'); scene.background = SKY; scene.fog = new THREE.FogExp2(SKY, 0.0011);   // aerial perspective: ~18 % haze at 400 m, ~70 % at 1 km
 let skyTex = null;
 const pmrem = new THREE.PMREMGenerator(renderer);
 const roomEnv = pmrem.fromScene(new RoomEnvironment(), 0.04).texture; scene.environment = roomEnv; let skyEnv = null;
@@ -806,6 +807,7 @@ const C = new THREE.Vector3((mn[0]+mx[0])/2, 3, -(mn[1]+mx[1])/2);
 scene.add(sun, sun.target);
 sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.025;
 function sunFrame(c, half) {       // shadow camera centred on c (whole site from the air, tight box around you when walking)
+  renderer.shadowMap.needsUpdate = true;
   sun.target.position.copy(c); sun.position.copy(c).addScaledVector(SUN, 160);
   Object.assign(sun.shadow.camera, {left:-half, right:half, top:half, bottom:-half, near:20, far:340}); sun.shadow.camera.updateProjectionMatrix();
 }
@@ -877,8 +879,9 @@ const REAL = {
   panel: S({map: wood, normalMap: woodNor, normalScale: new THREE.Vector2(0.9, 0.9), roughnessMap: woodRough, roughness: 1.25, metalness: 0, envMapIntensity: .55}),
   concrete: pbr('concrete', PU / 2.0, {roughness: 1, ns: 0.8, color: '#b9b3a8'}),   // warm fair-faced plinth: reads heavier than the paving
   concrete_fair: pbr('concrete', 1 / 2.0, {roughness: .95, ns: 0.6, color: '#e4e2dc'}),   // columns / beams / footings (box UVs: 1 unit = 1 face)
-  glass: new THREE.MeshPhysicalMaterial({color:'#e9f2f1', roughness:.02, metalness:0, transmission:1, thickness:.012, ior:1.52,
-                                         specularIntensity:1, envMapIntensity:1.2, side:THREE.DoubleSide}),
+  glass: location.search.includes('export')           // Blender: true transmission. Browser: clear reflective glass (transmission re-renders the whole scene every frame)
+    ? new THREE.MeshPhysicalMaterial({color:'#e9f2f1', roughness:.02, metalness:0, transmission:1, thickness:.012, ior:1.52, specularIntensity:1, envMapIntensity:1.2, side:THREE.DoubleSide})
+    : new THREE.MeshPhysicalMaterial({color:'#dfeceb', roughness:.02, metalness:0, transparent:true, opacity:.14, specularIntensity:1, envMapIntensity:1.6, side:THREE.DoubleSide, depthWrite:false}),
   frame: S({color:'#2f3236', roughness:.45, metalness:.6}), steel: S({color:'#5d636a', roughness:.4, metalness:.7}),
   metal: pbr('metal', PU / 2.0, {color:'#ffffff', roughness:.55, metalness:.75, ns: 1.4}), coping: S({color:'#6f757b', roughness:.35, metalness:.8}),
   grating: S({map: gratingTex(), color:'#9aa0a6', roughness:.45, metalness:.8}),
@@ -1217,7 +1220,7 @@ function model(name, col) {
     parts = [P([pl], S({color:'#fbfbf9', roughness:.15}))];
   } else if (name === 'beaker') {          // borosilicate lab beaker
     const gl = new THREE.CylinderGeometry(.035, .035, .1, 24, 1, true); gl.translate(0, .05, 0);
-    parts = [P([gl], new THREE.MeshPhysicalMaterial({color:'#eef6f7', roughness:.05, transmission:1, thickness:.002, ior:1.47, side:THREE.DoubleSide}))];
+    parts = [P([gl], new THREE.MeshPhysicalMaterial({color:'#eef6f7', roughness:.05, transparent:true, opacity:.25, side:THREE.DoubleSide, depthWrite:false}))];
   }
   return (MODELS[key] = parts);
 }
@@ -1270,7 +1273,7 @@ const ring = []; for (let i = 0; i < 72; i++) { const a = i / 72 * Math.PI * 2; 
 // lawn to the horizon (the client now wants grass + trees), paved apron + paths, kerb
 // grey, but real surfaces: weathered concrete ground (CC0 texture, 3 m bays) + a 7 m grey paver apron round the
 // building, one continuous closed surface - the only cut is the ground-floor footprint itself
-const GROUND = pbr('grass', 1 / 2.2, {color:'#d6dcc8', roughness:1, ns:1.0});        // CC0 lawn texture
+const GROUND = pbr('grass', 1 / 2.2, {color:'#a9a985', roughness:1, ns:1.0});        // CC0 lawn texture, toned to a late-summer Kosovo lawn
 const PAVE = pbr('pavers', 1 / 1.6, {color:'#c9c7c2', roughness:1, ns:1.1});
 const grass = new THREE.Mesh(new THREE.ShapeGeometry(shape(ring, [D.apron.o])), GROUND);
 grass.geometry.rotateX(-Math.PI/2); grass.position.y = -0.02; grass.receiveShadow = true; site.add(grass);
@@ -1294,6 +1297,16 @@ for (const [o, hs] of D.site.paths) { const g = new THREE.ShapeGeometry(shape(o,
   const crowns = [crownGeo(11, 9, 2.4), crownGeo(29, 8, 2.2)];
   const mk = (geo, mat, list, f) => { const im = new THREE.InstancedMesh(geo, mat, list.length);
     list.forEach((t, i) => { f(t, m4); im.setMatrixAt(i, m4); }); im.castShadow = im.receiveShadow = true; im.userData.proxy = true; site.add(im); return im; };
+  if (!location.search.includes('export')) {             // horizon: far tree belt + low hills, so the lawn never ends in a hard line
+    // hills: a ring from 380 m to 1.6 km rising to ~45 m, gentle noise
+    const hg = new THREE.RingGeometry(380, 1600, 160, 14), hp = hg.attributes.position;
+    for (let k = 0; k < hp.count; k++) { const x = hp.getX(k), y = hp.getY(k), r_ = Math.hypot(x, y), a = Math.atan2(y, x);
+      const n = .55 + .25 * Math.sin(a * 3 + 1.3) + .15 * Math.sin(a * 7.1 + 4) + .08 * Math.sin(a * 17.3);
+      hp.setZ(k, Math.max(0, n) * 45 * THREE.MathUtils.smoothstep(r_, 380, 900)); }
+    hg.computeVertexNormals(); hg.rotateX(-Math.PI / 2); hg.translate(C.x, -0.05, C.z);
+    const hills = new THREE.Mesh(hg, pbr('grass', 1 / 12, {color:'#6f7a52', roughness:1, ns:.6}));
+    hills.receiveShadow = true; site.add(hills);
+  }
   const T = D.site.trees;
   PROXY.trees.push(mk(trunk, bark, T, (t, M) => M.compose(V3(t[0], 0, -t[1]), qq.setFromAxisAngle(up, t[4]), V3(t[2], 4.2 * t[2], t[2]))));
   [0, 1].forEach(v => { const L = T.filter((t, i) => i % 2 === v);
@@ -1315,6 +1328,35 @@ for (const [o, hs] of D.site.paths) { const g = new THREE.ShapeGeometry(shape(o,
   PROXY.bins.push(mk(binG, proxySteel, D.site.bins, (t, M) => M.compose(V3(t[0], 0, -t[1]), qq, V3(1,1,1))));
 }
 // real CC0 Poly Haven models (viewer-weight LODs from tools/make_site_lod.py) replace the proxies; the GLB export
+
+// far tree belt: each real tree is "photographed" once into a texture (albedo, transparent background) and shown on
+// crossed cards, so ~300 distant trees cost almost nothing and still look like the near ones
+function treeBelt(VAR, SC) {
+  const cards = [];
+  for (const aid of ['tree_small_02', 'island_tree_02']) for (const parts of (VAR[aid] || []).slice(0, 2)) {
+    if (!parts) continue;
+    const g = new THREE.Group(); for (const q of parts) { const m = new THREE.Mesh(q.geo, q.mat); m.applyMatrix4(q.local); g.add(m); }
+    g.scale.setScalar(SC[aid] || 1); g.updateMatrixWorld(true);
+    const bb = new THREE.Box3().setFromObject(g), sz = bb.getSize(new THREE.Vector3()), w = Math.max(sz.x, sz.z), h = sz.y;
+    const cam = new THREE.OrthographicCamera(-w / 2, w / 2, h, 0, -50, 50); cam.position.set((bb.min.x + bb.max.x) / 2, bb.min.y, (bb.min.z + bb.max.z) / 2 + 10);
+    const sc = new THREE.Scene(); sc.add(g, new THREE.AmbientLight(0xffffff, Math.PI * .9));
+    const dl = new THREE.DirectionalLight(0xffffff, .9); dl.position.set(3, 6, 8); sc.add(dl);
+    const rtt = new THREE.WebGLRenderTarget(512, Math.round(512 * h / w), {samples: 4}); rtt.texture.colorSpace = THREE.SRGBColorSpace;
+    const old = renderer.getRenderTarget(), oc = renderer.getClearColor(new THREE.Color()), oa = renderer.getClearAlpha();
+    renderer.setRenderTarget(rtt); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(sc, cam);
+    renderer.setRenderTarget(old); renderer.setClearColor(oc, oa);
+    const geo = mergeGeometries([0, Math.PI / 2].map(a => { const pg = new THREE.PlaneGeometry(w, h); pg.translate(0, h / 2, 0); pg.rotateY(a); return pg; }));
+    const n = geo.attributes.normal; for (let i = 0; i < n.count; i++) n.setXYZ(i, 0, 1, 0);       // lit like foliage from above, not like a wall
+    cards.push(new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({map: rtt.texture, alphaTest: .45, side: THREE.DoubleSide, roughness: .9}), 1));
+  }
+  if (!cards.length) return;
+  let sd = 4242; const rr = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+  const R0 = D.site.lawn_r + 20, rows = cards.map(() => []), M = new THREE.Matrix4(), Q = new THREE.Quaternion();
+  for (let i = 0; i < 320; i++) { const a = rr() * 6.283, d = R0 + Math.pow(rr(), .8) * 260, s_ = .75 + rr() * .6;
+    rows[i % cards.length].push(M.compose(V3(C.x + d * Math.cos(a), -.05, C.z + d * Math.sin(a)), Q.setFromAxisAngle(up, rr() * 6.283), V3(s_, s_, s_)).clone()); }
+  cards.forEach((c, k) => { const im = new THREE.InstancedMesh(c.geometry, c.material, rows[k].length);
+    rows[k].forEach((mm, i) => im.setMatrixAt(i, mm)); im.frustumCulled = false; site.add(im); NO_AO.add(im); });
+}
 // for Blender keeps the proxies, because blender_render.py swaps in the full-detail originals itself
 if (!location.search.includes('export')) new GLTFLoader().load('assets/site_lod.glb', g => {
   g.scene.updateMatrixWorld(true);
@@ -1332,13 +1374,14 @@ if (!location.search.includes('export')) new GLTFLoader().load('assets/site_lod.
   const placeAll = (kind, rows, f) => {                      // f(row, n) -> [asset, variantIndex, x, y, yaw, scale]
     const buckets = new Map();
     rows.forEach((t, n) => { const [aid, k, x, y, yaw, sc] = f(t, n); const vs = VAR[aid]; if (!vs || !vs.length) return;
-      const vi = k % vs.length, key = aid + '#' + vi; if (!buckets.has(key)) buckets.set(key, {parts: vs[vi], mats: []});
+      const vi = k % vs.length, key = aid + '#' + vi + '@' + Math.floor(x / 40) + ',' + Math.floor(y / 40);   // 40 m tiles: lets camera + shadow culling skip what is out of view
+      if (!buckets.has(key)) buckets.set(key, {parts: vs[vi], mats: []});
       Q.setFromAxisAngle(up, yaw); M.compose(V3(x, 0, -y), Q, V3(sc, sc, sc)); buckets.get(key).mats.push(M.clone()); });
     if (!buckets.size) return;
     for (const {parts, mats} of buckets.values()) for (const q of parts) {
       const im = new THREE.InstancedMesh(q.geo, q.mat, mats.length);
       mats.forEach((mm, i) => im.setMatrixAt(i, mm.clone().multiply(q.local)));
-      im.castShadow = im.receiveShadow = true; im.frustumCulled = false; site.add(im);
+      im.castShadow = im.receiveShadow = true; im.computeBoundingSphere(); site.add(im);
     }
     for (const p of PROXY[kind]) p.visible = false;
   };
@@ -1347,6 +1390,8 @@ if (!location.search.includes('export')) new GLTFLoader().load('assets/site_lod.
   placeAll('benches', D.site.benches, t => ['modular_street_seating', 0, t[0], t[1], t[2], 1]);
   placeAll('lamps', D.site.lamps, t => ['modern_lamp', 0, t[0], t[1], t[2], 1]);
   placeAll('bins', D.site.bins, t => ['metal_trash_can', 0, t[0], t[1], 0, 1]);
+  if (!location.search.includes('export')) treeBelt(VAR, SC);              // Blender builds its own tree belt
+  renderer.shadowMap.needsUpdate = true;
   sdAll();
   window.SITE_REAL = true;
 });
@@ -1390,6 +1435,7 @@ const lvOK = l => {
 const card = document.getElementById('card');
 document.getElementById('exR').oninput = e => { st.explode = +e.target.value; apply(); };
 function apply() {
+  renderer.shadowMap.needsUpdate = true;
   for (const b of lvEl.children) b.classList.toggle('on', b.textContent === st.level && !st.cutAbove);
   document.querySelectorAll('#sty button').forEach(b => b.classList.toggle('on', b.dataset.s === st.style));
   document.querySelectorAll('[data-v]').forEach(b => b.classList.toggle('on', b.dataset.v === st.view));
@@ -1452,6 +1498,18 @@ document.querySelectorAll('[data-v]').forEach(b => b.onclick = () => { if (W.on 
 window.V = V; window.st = st; window.apply = apply;
 // ---------------- walk mode (first person) ----------------
 const amb = new THREE.AmbientLight(0xfff8ee, 0); scene.add(amb);
+// indoor light rig: 8 downlights (4000 K) sit in the nearest real ceiling fittings around you, so desks and floors get
+// pools of light and walls a natural falloff instead of the flat studio fill
+const RIG = []; for (let i = 0; i < 8; i++) { const sl = new THREE.SpotLight(0xfff4e8, 0, 10, 1.25, 1, 2); scene.add(sl, sl.target); RIG.push(sl); }
+let FIT = null;
+function placeRig(on) {
+  if (!FIT) { FIT = []; const M = new THREE.Matrix4(), v = new THREE.Vector3();
+    for (const l of layers.filter(l => l.kind === 'light')) { const o = l.obj; if (!o.isInstancedMesh) continue;
+      for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, M); FIT.push(v.setFromMatrixPosition(M).applyMatrix4(o.matrixWorld).clone()); } } }
+  const f = W.feet, c = on ? FIT.filter(p => p.y > f.y + 1.5 && p.y < f.y + 4.5).sort((a, b) => a.distanceToSquared(f) - b.distanceToSquared(f)).slice(0, 8) : [];
+  RIG.forEach((sl, i) => { const p = c[i]; sl.intensity = p ? 5 : 0; if (!p) return;
+    sl.position.set(p.x, p.y - .05, p.z); sl.target.position.set(p.x, p.y - 3, p.z); sl.target.updateMatrixWorld(); });
+}
 const hud = document.getElementById('hud'), cross = document.getElementById('cross');
 const W = {on:false, feet:new THREE.Vector3(), yaw:0, pitch:0, vy:0, keys:{}, drag:false, room:''};
 const EYE = 1.62, RAD = 0.3, STEP = 0.45;
@@ -1474,7 +1532,7 @@ function startWalk(s) {
   amb.intensity = 0.18; scene.environmentIntensity = 0.75; hud.style.display = 'block'; cross.style.display = 'block'; sunFrame(W.feet, 28);
   document.querySelectorAll('[data-v]').forEach(b => b.classList.toggle('on', b.dataset.v === 'walk'));
 }
-function stopWalk() { W.on = false; controls.enabled = true; amb.intensity = 0; scene.environmentIntensity = 0.9; if (skyEnv) { scene.environment = skyEnv; scene.environmentRotation.y = scene.backgroundRotation.y; } sunFrame(C, 95); camera.near = 0.3; camera.fov = 38; camera.updateProjectionMatrix();
+function stopWalk() { W.on = false; controls.enabled = true; amb.intensity = 0; placeRig(false); scene.environmentIntensity = 0.9; if (skyEnv) { scene.environment = skyEnv; scene.environmentRotation.y = scene.backgroundRotation.y; } sunFrame(C, 95); camera.near = 0.3; camera.fov = 38; camera.updateProjectionMatrix();
   hud.style.display = 'none'; cross.style.display = 'none'; if (document.pointerLockElement) document.exitPointerLock(); }
 V.walk = () => startWalk();
 addEventListener('keydown', e => { if (!W.on) return; W.keys[e.code] = true; if (e.code === 'Escape') { stopWalk(); st.view = 'ext'; V.ext(); }
@@ -1485,13 +1543,51 @@ addEventListener('mouseup', () => { W.drag = false; });
 addEventListener('mousemove', e => { if (!W.on || !(W.drag || document.pointerLockElement === canvas)) return;
   W.yaw -= e.movementX * 0.0025; W.pitch = Math.max(-1.3, Math.min(1.3, W.pitch - e.movementY * 0.0025)); });
 const wr = new THREE.Raycaster(), DOWN = V3(0, -1, 0);
-const walkSets = () => {
-  const vis = layers.filter(l => l.obj.visible);
+const walkSets = (c) => {
+  const vis = layers.filter(l => l.obj.visible), box = new THREE.Box3(V3(c.x - NEAR, c.y - 3, c.z - NEAR), V3(c.x + NEAR, c.y + 6, c.z + NEAR));
+  const near = o => objBox(o).intersectsBox(box);
+  const coll = vis.filter(l => COLL.has(l.kind) && l.kind !== 'door' || (l.kind === 'facade' && !l.floor)).map(l => l.obj);
   return {
-    coll: vis.filter(l => COLL.has(l.kind) && l.kind !== 'door' || (l.kind === 'facade' && !l.floor)).map(l => l.obj),
-    floor: vis.filter(l => ['room','slab'].includes(l.kind) || l.floor).map(l => l.obj).concat(site.visible ? [grass, apron] : []),
+    c: c.clone(), sig: vis.length + ':' + site.visible, grid: collGrid(coll, new THREE.Box3(V3(box.min.x, c.y - .3, box.min.z), V3(box.max.x, c.y + 2, box.max.z))),
+    floor: vis.filter(l => ['room','slab'].includes(l.kind) || l.floor).map(l => l.obj).filter(near).concat(site.visible ? [grass, apron] : []),
+    over: vis.filter(l => ['ceiling','slab'].includes(l.kind)).map(l => l.obj).filter(near),
   };
 };
+// collision speed-up: raycasting the whole building each frame cost ~70 ms on a laptop GPU machine. Instead, the
+// wall / furniture triangles within NEAR m of you are copied (world space) into a 2 m grid of tiny meshes, rebuilt
+// when you have walked 3 m or the visible layers change; floors / ceilings are pre-filtered by bounding box.
+const NEAR = 8, CELL = 1, _bb = new THREE.Box3(), _tb = new THREE.Box3(), _m = new THREE.Matrix4(), _mi = new THREE.Matrix4(),
+      _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3();
+const MAT_F = new THREE.MeshBasicMaterial(), MAT_D = new THREE.MeshBasicMaterial({side: THREE.DoubleSide});
+function objBox(o) {
+  if (o.isInstancedMesh) { if (!o.boundingBox) o.computeBoundingBox(); return _bb.copy(o.boundingBox).applyMatrix4(o.matrixWorld); }
+  if (!o.geometry.boundingBox) o.geometry.computeBoundingBox(); return _bb.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld);
+}
+function collGrid(objs, box) {
+  const cells = new Map();
+  for (const o of objs) { if (!o.geometry || !objBox(o).intersectsBox(box)) continue;
+    const g = o.geometry, pa = g.attributes.position, ix = g.index, n = ix ? ix.count : pa.count, two = o.material && o.material.side !== THREE.FrontSide;
+    if (!g.boundingBox) g.computeBoundingBox();
+    for (let k = 0, cnt = o.isInstancedMesh ? o.count : 1; k < cnt; k++) {
+      if (o.isInstancedMesh) { o.getMatrixAt(k, _mi); _m.multiplyMatrices(o.matrixWorld, _mi); } else _m.copy(o.matrixWorld);
+      if (!_tb.copy(g.boundingBox).applyMatrix4(_m).intersectsBox(box)) continue;
+      const fl = _m.determinant() < 0 ? 1 : 0;                         // mirrored piece: keep the face's outward side
+      for (let i = 0; i < n; i += 3) {
+        _a.fromBufferAttribute(pa, ix ? ix.getX(i) : i).applyMatrix4(_m); _b.fromBufferAttribute(pa, ix ? ix.getX(i + 1 + fl) : i + 1 + fl).applyMatrix4(_m);
+        _c.fromBufferAttribute(pa, ix ? ix.getX(i + 2 - fl) : i + 2 - fl).applyMatrix4(_m);
+        const x0 = Math.min(_a.x, _b.x, _c.x), x1 = Math.max(_a.x, _b.x, _c.x), z0 = Math.min(_a.z, _b.z, _c.z), z1 = Math.max(_a.z, _b.z, _c.z);
+        if (x1 < box.min.x || x0 > box.max.x || z1 < box.min.z || z0 > box.max.z || Math.max(_a.y, _b.y, _c.y) < box.min.y || Math.min(_a.y, _b.y, _c.y) > box.max.y) continue;
+        for (let cx = Math.floor(Math.max(x0, box.min.x) / CELL); cx <= Math.floor(Math.min(x1, box.max.x) / CELL); cx++)
+          for (let cz = Math.floor(Math.max(z0, box.min.z) / CELL); cz <= Math.floor(Math.min(z1, box.max.z) / CELL); cz++) {
+            const key = cx + ',' + cz + (two ? 'd' : 'f'); let c = cells.get(key); if (!c) cells.set(key, c = []);
+            c.push(_a.x, _a.y, _a.z, _b.x, _b.y, _b.z, _c.x, _c.y, _c.z); } } } }
+  const out = [];
+  for (const [key, arr] of cells) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
+    const [cx, cz] = key.slice(0, -1).split(',').map(Number);          // bounds = the cell, not the (often 30 m long) triangles in it
+    g.boundingBox = new THREE.Box3(V3(cx * CELL, box.min.y, cz * CELL), V3((cx + 1) * CELL, box.max.y, (cz + 1) * CELL));
+    g.boundingSphere = g.boundingBox.getBoundingSphere(new THREE.Sphere()); out.push(new THREE.Mesh(g, key.endsWith('d') ? MAT_D : MAT_F)); }
+  return out;
+}
 let WS = null, wsT = 0;
 function floorAt(p) {
   wr.set(V3(p.x, p.y + 1.2, p.z), DOWN); wr.far = 4.0;
@@ -1501,7 +1597,7 @@ function floorAt(p) {
 function blocked(from, dir, dist) {
   for (const hgt of [0.5, 1.25]) {
     wr.set(V3(from.x, from.y + hgt, from.z), dir); wr.far = dist + RAD;
-    const h = wr.intersectObjects(WS.coll, false)[0];
+    const h = wr.intersectObjects(WS.grid, false)[0];
     if (h) return true;
   }
   return false;
@@ -1510,7 +1606,8 @@ let lastT = performance.now();
 function walkStep(t) {
   const dt = Math.min(0.05, (t - lastT) / 1000); lastT = t;
   if (!W.on) return;
-  if (!WS || t - wsT > 1000) { WS = walkSets(); wsT = t; }
+  if (!WS || Math.hypot(WS.c.x - W.feet.x, WS.c.z - W.feet.z) > 3 || Math.abs(WS.c.y - W.feet.y) > .25) { WS = walkSets(W.feet); wsT = t; }
+  else if (t - wsT > 1000) { wsT = t; if (WS.sig !== layers.filter(l => l.obj.visible).length + ':' + site.visible) WS = walkSets(W.feet); }
   const k = W.keys, run = k.ShiftLeft || k.ShiftRight ? 3.2 : 1.4;
   let f = (k.KeyW || k.ArrowUp ? 1 : 0) - (k.KeyS || k.ArrowDown ? 1 : 0);
   let s = (k.KeyD ? 1 : 0) - (k.KeyA ? 1 : 0);
@@ -1538,10 +1635,10 @@ function walkStep(t) {
   if (sun.target.position.distanceToSquared(W.feet) > 25) sunFrame(W.feet, 28);
   // indoors (a ceiling or slab overhead): neutral interior light (white walls stay white); outdoors: the sky
   if (t - (W.inT || 0) > 400) { W.inT = t; wr.set(camera.position, up); wr.far = 8;
-    const inside = wr.intersectObjects(layers.filter(l => l.obj.visible && ['ceiling','slab'].includes(l.kind)).map(l => l.obj), false).length > 0;
+    const inside = wr.intersectObjects(WS.over, false).length > 0;
     W.inside = inside;
-    scene.environment = inside || !skyEnv ? roomEnv : skyEnv; scene.environmentIntensity = inside ? 0.85 : 0.9;
-    scene.environmentRotation.y = inside ? 0 : scene.backgroundRotation.y; amb.intensity = inside ? 0.6 : 0.1; }
+    scene.environment = inside || !skyEnv ? roomEnv : skyEnv; scene.environmentIntensity = inside ? 0.45 : 0.9; placeRig(inside);
+    scene.environmentRotation.y = inside ? 0 : scene.backgroundRotation.y; amb.intensity = inside ? 0.08 : 0.1; }
   camera.rotation.set(W.pitch, W.yaw, 0, 'YXZ');
   hud.innerHTML = `<b>${W.room || 'outside'}</b> &nbsp;·&nbsp; floor ${(W.feet.y).toFixed(2)} m &nbsp;·&nbsp; W A S D move · drag / click to look · Shift run · Esc exit`;
 }
@@ -1623,13 +1720,16 @@ function labels() {
 }
 // post-processing: multisampled HDR target -> ground-truth ambient occlusion -> tone mapping
 const NOAO = location.search.includes('noao');
+const NO_AO = new Set();
 const rt = new THREE.WebGLRenderTarget(16, 16, {type: THREE.HalfFloatType, samples: 4});
 const composer = new EffectComposer(renderer, rt);
 composer.addPass(new RenderPass(scene, camera));
 const gtao = new GTAOPass(scene, camera, 16, 16);
-gtao.updateGtaoMaterial({radius: .55, distanceExponent: 1.6, thickness: 1.2, scale: 1.0, samples: 16});
+gtao.updateGtaoMaterial({radius: 1.0, distanceExponent: 1.4, thickness: 1.5, scale: 1.4, samples: 16});   // contact shadows under desks, chairs, stools
 gtao.updatePdMaterial({lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 16});
 gtao.blendIntensity = 1.0; gtao.enabled = !NOAO;
+{ const ov = gtao._overrideVisibility.bind(gtao);      // cut-out cards (far trees) would show as AO rectangles: keep them out of the AO pass
+  gtao._overrideVisibility = () => { ov(); for (const o of NO_AO) if (o.visible) { o.visible = false; gtao._visibilityCache.push(o); } }; }
 composer.addPass(gtao);
 const bloom = new UnrealBloomPass(new THREE.Vector2(16, 16), 0.12, 0.35, 1.6);   // light panels, glints off glass and metal
 composer.addPass(bloom); composer.addPass(new OutputPass());
@@ -1640,13 +1740,14 @@ const GRADE = new ShaderPass({      // camera look: gentle filmic contrast, warm
     float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233)) + t) * 43758.5453); }
     void main(){ vec3 c = texture2D(tDiffuse, vUv).rgb;
       float l = dot(c, vec3(.2126, .7152, .0722));
-      c = mix(vec3(l), c, 1.07);                                         // a touch more saturation
+      c = mix(vec3(l), c, .96);                                          // Neutral keeps colour: pull back slightly
       c = mix(c * vec3(.97, .99, 1.03), c * vec3(1.03, 1.0, .96), smoothstep(.2, .8, l));   // split tone
       c = c + (c - .5) * .06 * (1. - abs(c - .5) * 2.);                  // soft S-curve
       vec2 d = vUv - .5; c *= 1. - .28 * smoothstep(.35, .95, length(d * vec2(1.1, 1.)));   // lens vignette
       c += (h(vUv * 917.) - .5) * .012;                                  // film grain
       gl_FragColor = vec4(clamp(c, 0., 1.), 1.); }`});
 composer.addPass(GRADE);
+window.R = {renderer, composer, sun, hemi, amb, gtao, bloom, GRADE, GROUND, SUN, pmrem};
 function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(w, h);
   camera.aspect = w / h; camera.updateProjectionMatrix(); }
 addEventListener('resize', resize); resize();
@@ -1685,15 +1786,16 @@ vec3 sdPerturb(vec3 sp, vec3 n, vec2 dH, float fd) {
 function sdParams(m) {
   if (m.map || m.normalMap) {                                   // photo-textured: soft tonal drift (+ fine grain on mineral finishes)
     if (/plaster|ceiling|concrete/.test(m.userData.tex || '')) return [[26, .07, .3, .014], [.3, .10, 0, 0]];
+    if (m.userData.tex === 'grass') return [[0, 0, 0, 0], [.06, .16, .3, 0]];                      // lawn: drier / greener patches, less saturated
     return [[0, 0, 0, 0], [.32, .07, 0, 0]];
   }
   const c = m.color || new THREE.Color(1, 1, 1), lum = .2126 * c.r + .7152 * c.g + .0722 * c.b, met = m.metalness || 0;
-  if (met >= .5) return [[70, .12, .45, .025], [.6, .06, 1, 0]];            // brushed / galvanised metal: streaks
+  if (met >= .5) return [[70, .06, .18, .006], [.6, .05, 1, 0]];            // brushed / galvanised metal: soft streaks, no glitter
   if ((m.roughness ?? 1) < .35 || m.clearcoat > 0) return [[60, .05, .3, .004], [.7, .05, 0, 0]];   // glossy: ceramic, gloss paint, glass-like plastic
   if (lum < .05) return [[190, .14, .30, .016], [.7, .06, 0, 0]];           // dark matt plastic, fabric, rubber: fine grain
   if (lum < .35) return [[110, .12, .30, .022], [.7, .06, 0, 0]];           // mid tones: painted, fabric, timber-ish
   if (lum > .8) c.multiplyScalar(.9);                                       // near-white: leave headroom so the grain shows
-  return [[38, .14, .45, .045], [.8, .07, 0, 0]];                           // light paint / laminate: grain + soft mottling
+  return [[38, .08, .35, .03], [.8, .05, 0, 0]];                            // light paint / laminate: fine grain + soft mottling
 }
 function sdPatch(m) {
   if (!m || !m.isMeshStandardMaterial || m.userData.sd || SD_SKIP.has(m)) return;
@@ -1717,7 +1819,10 @@ function sdPatch(m) {
         float sdFade = sdA.x > 0. ? 1. - smoothstep(.35, 1.1, sdFw * sdA.x * mix(1., .25, sdB.z)) : 0.;
         float sdFine = sdA.x > 0. ? sdF(sdP) : .5;
         float sdMac = .6 * sdN((vSdW + sdB.w) * sdB.x) + .4 * sdN((vSdW + sdB.w) * sdB.x * 3.1 + 9.7);
-        diffuseColor.rgb *= max(0., 1. + sdA.y * ((sdFine - .5) * 2. - .4) * sdFade + sdB.y * ((sdMac - .5) * 2. - .4));   // biased darker: survives on bright, clipped surfaces`)
+        diffuseColor.rgb *= max(0., 1. + sdA.y * ((sdFine - .5) * 2. - .4) * sdFade + sdB.y * ((sdMac - .5) * 2. - .4));   // biased darker: survives on bright, clipped surfaces
+        if (sdA.x == 0. && sdB.z > 0.) {                                                // lawn: tone down + straw-coloured dry patches
+          float sdL = dot(diffuseColor.rgb, vec3(.2126, .7152, .0722));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(sdL), sdB.z) * mix(vec3(1.), vec3(1.12, 1.03, .78), smoothstep(.45, .8, sdMac)); }`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         roughnessFactor = clamp(roughnessFactor * (1. + sdA.z * (sdFine - .5) * 2. * sdFade), .04, 1.);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
@@ -1736,8 +1841,23 @@ function sdAll() {
 }
 window.sdAll = sdAll;
 if (!location.search.includes('export')) sdAll();
-renderer.setAnimationLoop(t => { if (W.on) walkStep(t); else { if (anim) anim(t); controls.update(); } labels();
-  if (st.style === 'real') { gtao.enabled = !NOAO; GRADE.uniforms.t.value = (t % 1000) / 1000; composer.render(); } else renderer.render(scene, camera); });
+// adaptive resolution: hold ~40 fps on any GPU. Each second the average frame time nudges the pixel ratio between
+// 0.55 and the screen's own (max 1.5); a still view is re-rendered at full sharpness after 0.6 s.
+const DRS = {max: Math.min(devicePixelRatio, 1.5), n: 0, acc: 0, last: 0, still: 0, cam: new THREE.Matrix4(), ao: true, moving: false};
+DRS.pr = DRS.max;                                    // learned ratio while moving; a still view always gets DRS.max
+function drs(t) {
+  const dt = DRS.last ? t - DRS.last : 16; DRS.last = t; if (dt > 1500 || location.search.includes('export')) return;  // tab was hidden / export
+  const moving = DRS.moving = !DRS.cam.equals(camera.matrixWorld); DRS.cam.copy(camera.matrixWorld);
+  if (!moving) { if ((DRS.still += dt) > 600) setPR(DRS.max); return; }
+  DRS.still = 0; setPR(DRS.pr);
+  DRS.acc += dt; if (++DRS.n < 20 && DRS.acc < 800) return;                 // judge every 20 frames or 0.8 s, whichever first
+  const avg = DRS.acc / DRS.n; DRS.n = DRS.acc = 0;
+  if (avg > 28) { if (DRS.pr <= .75) DRS.ao = false; DRS.pr = Math.max(.55, DRS.pr * Math.sqrt(25 / avg)); }   // slow GPU: AO off while moving too
+  else if (avg < 18) { if (!DRS.ao && DRS.pr >= .9) DRS.ao = true; else DRS.pr = Math.min(DRS.max, DRS.pr * 1.12); }
+}
+function setPR(p) { p = Math.round(p * 20) / 20; if (p !== renderer.getPixelRatio()) { renderer.setPixelRatio(p); resize(); } }
+renderer.setAnimationLoop(t => { drs(t); if (W.on) walkStep(t); else { if (anim) anim(t); controls.update(); } labels();
+  if (st.style === 'real') { gtao.enabled = !NOAO && (DRS.ao || !DRS.moving); GRADE.uniforms.t.value = (t % 1000) / 1000; composer.render(); } else renderer.render(scene, camera); });
 </script></body></html>"""
 
 if __name__ == "__main__":

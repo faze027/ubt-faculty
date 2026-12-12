@@ -21,7 +21,7 @@ KIT = {"modular_street_seating": ["seat", "seat_back", "crossbar", "back_support
                                   "legs_double", "arm_rest_01", "arm_rest_02", "suspended_support_01"],
        "metal_trash_can": ["metal_trash_can", "metal_trash_can_handle_left", "metal_trash_can_handle_right"]}
 TREE = {"tree_small_02": 0.10, "island_tree_02": 0.14}     # share of leaf clusters kept
-TARGET = {"tree": 80000, "other": 30000}
+TARGET = {"tree": 35000, "other": 30000}     # viewer weight: ~2.5 M tris for all 70 trees
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
@@ -144,7 +144,7 @@ for aid in ASSETS:
         if aid == "tree_small_02" and k == 0:              # dense shrubs from this tree's leaf sprays (before thinning)
             for b in range(3):
                 bo = make_bush(ob, 40 + b, f"bush__{b}", keep_col)
-                mod = bo.modifiers.new("dec", "DECIMATE"); mod.ratio = min(1.0, 24000 / tris(bo))
+                mod = bo.modifiers.new("dec", "DECIMATE"); mod.ratio = min(1.0, 9000 / tris(bo))
                 with bpy.context.temp_override(object=bo, active_object=bo):
                     bpy.ops.object.modifier_apply(modifier="dec")
                 print(f"[lod] bush__{b}: {tris(bo)} tris", flush=True)
