@@ -736,10 +736,20 @@ def main():
     furn = [dict(k=f"{m}|{lv}|{o}", m=v, ids=FP.tip[(m, lv, o)][:1] if len(set(FP.tip[(m, lv, o)])) == 1 else FP.tip[(m, lv, o)])
             for (m, lv, o), v in FP.out.items()]
     spots = walk_spots(E)
+    # exterior doors (ground-floor doors on the building outline) + the outline, for the game's escape route
+    gfp = unary_union([floor_global(zz, "G") for zz in B.ZONES if not floor_global(zz, "G").is_empty]).buffer(0.05, join_style=2)
+    gfp = max(gfp.geoms, key=lambda g: g.area) if gfp.geom_type != "Polygon" else gfp
+    ext_doors = []
+    for e in E:
+        if e["type"] == "door" and e["level"] == "G":
+            b = e["bb"]; c = B.to_global(e["zone"], (b[0] + b[3]) / 2, (b[1] + b[4]) / 2)
+            if gfp.boundary.distance(Point(c)) < 1.0:
+                ext_doors.append([r(c[0], 2), r(-c[1], 2), e["id"]])
+    exits = dict(foot=[[r(x, 2), r(-y, 2)] for x, y in gfp.exterior.coords], doors=ext_doors)
     wx, wy = B.to_global("C", 3.0, 6.55)                         # walk start: on the plateau in front of the main entrance
     fx, fy = B.to_global("C", 9.0, 6.55)
     data = dict(groups=[dict(k=k, **v) for k, v in groups.items()], polys=polys, rooms=rooms, pieces=pieces, rails=RAILS,
-                apron=apron, trees=trees, site=site,  furn=furn, walk=dict(p=[r(wx), r(wy)], f=[r(fx), r(fy)]), spots=spots, visit=visit_groups(),
+                apron=apron, trees=trees, site=site,  furn=furn, walk=dict(p=[r(wx), r(wy)], f=[r(fx), r(fy)]), spots=spots, exits=exits, visit=visit_groups(),
                 spec=dict(s={k: v["src"] for k, v in FIN.SURFACES.items()}, f={k: v["src"] for k, v in FIN.FURNITURE.items()}),
                 issues=[dict(r=i["rule"], o=i["owner"], l=i["level"], p=i["loc"], d=i["desc"]) for i in issues],
                 hist=[h["open"] for h in hist], counts=hist[-1]["counts"], agents=B.AGENTS, q=q,
@@ -952,7 +962,7 @@ function gratingTex() {                        // pressed-steel grating, 30 mm m
 const REAL = {
   panel: S({map: wood, normalMap: woodNor, normalScale: new THREE.Vector2(0.9, 0.9), roughnessMap: woodRough, roughness: 1.25, metalness: 0, envMapIntensity: .55}),
   concrete: pbr('concrete', PU / 2.0, {roughness: 1, ns: 0.8, color: '#b9b3a8'}),   // warm fair-faced plinth: reads heavier than the paving
-  concrete_fair: pbr('concrete', 1 / 2.0, {roughness: .95, ns: 0.6, color: '#e4e2dc'}),   // columns / beams / footings (box UVs: 1 unit = 1 face)
+  concrete_fair: pbr('concrete', 1 / 2.0, {roughness: .95, ns: 0.32, color: '#e4e2dc'}),   // columns / beams / footings (box UVs: 1 unit = 1 face)
   glass: location.search.includes('export')           // Blender: true transmission. Browser: clear reflective glass (transmission re-renders the whole scene every frame)
     ? new THREE.MeshPhysicalMaterial({color:'#e9f2f1', roughness:.02, metalness:0, transmission:1, thickness:.012, ior:1.52, specularIntensity:1, envMapIntensity:1.2, side:THREE.DoubleSide})
     : new THREE.MeshPhysicalMaterial({color:'#dfeceb', roughness:.02, metalness:0, transparent:true, opacity:.14, specularIntensity:1, envMapIntensity:1.6, side:THREE.DoubleSide, depthWrite:false}),
@@ -962,7 +972,7 @@ const REAL = {
   stone: pbr('floor', PU / 1.6, {roughness: .7, color: '#b8b6b0'}), carpet: pbr('carpet', PU / 1.0, {roughness: 1}), gravel: pbr('gravel', PU / 1.5, {roughness: 1, ns: 1.5}),
   stair: pbr('plaster', PU / 2.0, {roughness: .8, ns: 0.25, color: '#eceae4'}),   // stair body + risers: smooth white
   tread: pbr('oak', PU / 1.2, {roughness: .5, ns: .6}),                            // oak treads and landings
-  plaster: pbr('plaster', PU / 2.0, {roughness: .95, ns: 0.35}), lining: pbr('plaster', PU / 2.0, {roughness: .95, ns: 0.35}),
+  plaster: pbr('plaster', PU / 1.2, {roughness: .95, ns: 0.18}), lining: pbr('plaster', PU / 1.2, {roughness: .95, ns: 0.18}),   // larger, softer relief: textured, not sandy
   green: (() => {   // living wall (thesis entrance hall): dense mixed foliage, procedural, 1 tile = 1.2 m
     let sd = 777; const R = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
     const draw = (g, w, h, bump) => { g.fillStyle = bump ? '#202020' : '#1f2e17'; g.fillRect(0, 0, w, h);
@@ -1628,6 +1638,11 @@ addEventListener('keydown', e => { if (!W.on) return; W.keys[e.code] = true; if 
   if (e.code === 'Minus' || e.code === 'NumpadSubtract') setSpeed(W.spd - 1);
   if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code)) e.preventDefault(); });
 addEventListener('keyup', e => { W.keys[e.code] = false; });
+// no drift: a key held while the window loses focus never gets its keyup, so let go of everything when focus or the mouse lock goes
+const releaseAll = () => { for (const k in W.keys) W.keys[k] = false; W.drag = false; };
+addEventListener('blur', releaseAll);
+document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll(); });
+document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement) releaseAll(); });
 canvas.addEventListener('mousedown', e => { if (!W.on) return; W.drag = true; if (canvas.requestPointerLock) try { canvas.requestPointerLock(); } catch (_) {} });
 addEventListener('mouseup', () => { W.drag = false; });
 addEventListener('mousemove', e => { if (!W.on || !(W.drag || document.pointerLockElement === canvas)) return;
@@ -1669,7 +1684,7 @@ function collGrid(objs, box) {
         if (x1 < box.min.x || x0 > box.max.x || z1 < box.min.z || z0 > box.max.z || Math.max(_a.y, _b.y, _c.y) < box.min.y || Math.min(_a.y, _b.y, _c.y) > box.max.y) continue;
         for (let cx = Math.floor(Math.max(x0, box.min.x) / CELL); cx <= Math.floor(Math.min(x1, box.max.x) / CELL); cx++)
           for (let cz = Math.floor(Math.max(z0, box.min.z) / CELL); cz <= Math.floor(Math.min(z1, box.max.z) / CELL); cz++) {
-            const key = cx + ',' + cz + (two ? 'd' : 'f'); let c = cells.get(key); if (!c) cells.set(key, c = []);
+            const key = cx + ',' + cz + 'd'; let c = cells.get(key); if (!c) cells.set(key, c = []);   // 'd': every face blocks from both sides (one-sided walls / windows let you through one way)
             c.push(_a.x, _a.y, _a.z, _b.x, _b.y, _b.z, _c.x, _c.y, _c.z); } } } }
   const out = [];
   for (const [key, arr] of cells) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
@@ -1695,14 +1710,14 @@ function blocked(from, dir, dist) {
 window.WT = {floorAt: p => floorAt(p), blocked: (f, d, l) => blocked(f, d, l), near: p => { WS = walkSets(p); return WS; }};   // used by the walk-connectivity test
 let lastT = performance.now();
 function walkStep(t) {
-  const dt = Math.min(0.05, (t - lastT) / 1000); lastT = t;
+  const dt = Math.max(0, Math.min(0.05, (t - lastT) / 1000)); lastT = Math.max(lastT, t);   // never a step backwards
   if (!W.on) return;
   if (!WS || Math.hypot(WS.c.x - W.feet.x, WS.c.z - W.feet.z) > 3 || Math.abs(WS.c.y - W.feet.y) > .25) { WS = walkSets(W.feet); wsT = t; }
   else if (t - wsT > 1000) { wsT = t; if (WS.sig !== layers.filter(l => l.obj.visible).length + ':' + site.visible) WS = walkSets(W.feet); }
   const k = W.keys, run = W.speed != null ? W.speed : 1.4 * SPEEDS[W.spd || 0] * (k.ShiftLeft || k.ShiftRight ? 2 : 1);
   let f = (k.KeyW || k.ArrowUp ? 1 : 0) - (k.KeyS || k.ArrowDown ? 1 : 0);
-  let s = (k.KeyD ? 1 : 0) - (k.KeyA ? 1 : 0);
-  if (k.ArrowLeft) W.yaw += 1.8 * dt; if (k.ArrowRight) W.yaw -= 1.8 * dt;
+  let s = (k.KeyD || W.arrowStrafe && k.ArrowRight ? 1 : 0) - (k.KeyA || W.arrowStrafe && k.ArrowLeft ? 1 : 0);
+  if (!W.arrowStrafe) { if (k.ArrowLeft) W.yaw += 1.8 * dt; if (k.ArrowRight) W.yaw -= 1.8 * dt; }   // game: arrows move like W A S D
   const fw = V3(-Math.sin(W.yaw), 0, -Math.cos(W.yaw)), rt = V3(Math.cos(W.yaw), 0, -Math.sin(W.yaw));
   const mv = fw.multiplyScalar(f).add(rt.multiplyScalar(s));
   if (mv.lengthSq() > 0) {
@@ -1838,7 +1853,7 @@ const GRADE = new ShaderPass({      // camera look: gentle filmic contrast, warm
       c = mix(c * vec3(.97, .99, 1.03), c * vec3(1.03, 1.0, .96), smoothstep(.2, .8, l));   // split tone
       c = c + (c - .5) * .06 * (1. - abs(c - .5) * 2.);                  // soft S-curve
       vec2 d = vUv - .5; c *= 1. - .28 * smoothstep(.35, .95, length(d * vec2(1.1, 1.)));   // lens vignette
-      c += (h(vUv * 917.) - .5) * .012;                                  // film grain
+      c += (h(vUv * 917.) - .5) * .005;                                  // film grain (barely there: more read as noise on the walls)
       gl_FragColor = vec4(clamp(c, 0., 1.), 1.); }`});
 composer.addPass(GRADE);
 window.R = {renderer, composer, sun, hemi, amb, gtao, bloom, GRADE, GROUND, SUN, pmrem};
@@ -1879,7 +1894,8 @@ vec3 sdPerturb(vec3 sp, vec3 n, vec2 dH, float fd) {
 `;
 function sdParams(m) {
   if (m.map || m.normalMap) {                                   // photo-textured: soft tonal drift (+ fine grain on mineral finishes)
-    if (/plaster|ceiling|concrete/.test(m.userData.tex || '')) return [[26, .07, .3, .014], [.3, .10, 0, 0]];
+    if (/plaster/.test(m.userData.tex || '')) return [[5, .035, .2, .004], [.45, .11, 0, 0]];      // walls: broad trowel mottling, no fine speckle
+    if (/ceiling|concrete/.test(m.userData.tex || '')) return [[12, .045, .25, .006], [.3, .10, 0, 0]];   // softer: texture without sand
     if (m.userData.tex === 'grass') return [[0, 0, 0, 0], [.06, .16, .3, 0]];                      // lawn: drier / greener patches, less saturated
     return [[0, 0, 0, 0], [.32, .07, 0, 0]];
   }
