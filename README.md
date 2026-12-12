@@ -143,6 +143,22 @@ Checks are box-based (AABB), like a first-pass Navisworks run. A Revit or IFC mo
 
 Walls, furniture and glass block you at every speed: fast movement is split into 0.2 m steps, each one collision-checked. You can climb stairs and the amphitheatre tiers.
 
+**People (rev 09).** About 40 people are in the building in the realistic style:
+- 17 seated on real desk, buffet and library chairs, some talking to their neighbour;
+- 15 standing and talking in small groups in the hall, galleries, buffet and library;
+- 6 walking back and forth along one side of corridors and halls.
+
+How they're placed:
+- Placement is computed from the model in `ubt/people.py`. Groups stand 0.8–2 m off a wall, at least 2.5 m from any door, and clear of furniture, columns, stairs and stairwells. Chairs touching a wall or column are skipped.
+- People are not solid, so they can never block a route. A walker also stops when you stand in front of them.
+- Each person has a soft contact shadow instead of a sun shadow, to keep the frame rate up.
+- Clothes, hair, skin tone and height vary per person.
+
+Where the figures come from:
+- The source is two CC0 (public domain) packs by Quaternius: Universal Base Characters and Universal Animation Library. See `out/assets/PEOPLE_SOURCES.md`.
+- The free bodies are base meshes. `tools/make_people.py` (Blender) dresses them: top, sleeves, trousers, shoes, smoothed anatomy, a slimmer build and three hairstyles each. It keeps six animations: idle, talking, walking (2), sitting and sitting-talking.
+- To rebuild: `blender -b --factory-startup -P tools/make_people.py -- ../assets_dl out/assets`. The downloaded zips stay in `../assets_dl`, outside the repo.
+
 **Getting everywhere (rev 08).**
 - The C-block slabs now have real stairwell openings (`brief.stair_well`). Both dog-leg stairs run B → G → L1 → L2. The L2 landing has a glass guard and handrail around the well.
 - Emergency lights in the stair rooms are wall-mounted, because the ceiling over the well is gone.

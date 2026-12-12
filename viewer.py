@@ -10,6 +10,7 @@ from shapely.ops import unary_union
 from ubt import brief as B
 from ubt.model import floor_global, lvl_z
 from ubt.furnish3d import Parts
+from ubt.people import place as place_people
 from ubt import finishes as FIN
 
 OUT = "out"
@@ -720,7 +721,7 @@ def main():
                 audit=audit and dict(summary=audit["summary"], trace={k: v["supported"] for k, v in audit["layers"]["L2"].items()},
                                      dims=sum(1 for c in audit["layers"]["L3"]["dims"] if c["ok"]),
                                      ndims=len(audit["layers"]["L3"]["dims"])),
-                levels={l["name"]: l["ffl"] for l in B.LEVELS})
+                levels={l["name"]: l["ffl"] for l in B.LEVELS}, people=place_people(E, FP)[0])
     html = TEMPLATE.replace("__DATA__", json.dumps(data, separators=(",", ":")))
     open(f"{OUT}/viewer.html", "w", encoding="utf-8").write(html)
     print("viewer.html", len(html) // 1024, "KB,", sum(len(g["m"]) for g in groups.values()), "instances,",
@@ -818,6 +819,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 const D = __DATA__;
 const AG = Object.keys(D.agents);
 const CEIL_KINDS = ['light','diffuser','grille','detector','sensor','ap','emergency','sprinkler'];
@@ -1906,7 +1908,82 @@ function drs(t) {
   else if (avg < 18) { if (!DRS.ao && DRS.pr >= .9) DRS.ao = true; else DRS.pr = Math.min(DRS.max, DRS.pr * 1.12); }
 }
 function setPR(p) { p = Math.round(p * 20) / 20; if (p !== renderer.getPixelRatio()) { renderer.setPixelRatio(p); resize(); } }
-renderer.setAnimationLoop(t => { drs(t); if (W.on) walkStep(t); else { if (anim) anim(t); controls.update(); } labels();
+// ---------------- people: CC0 Quaternius figures dressed by tools/make_people.py, placed by ubt/people.py ----------------
+// seated on real chairs, talking groups beside the flow, walkers along one side of corridors. Not solid: never block a route.
+const PEOPLE = new THREE.Group(); PEOPLE.visible = false; scene.add(PEOPLE); const PPL = [];
+const PC = {top: ['#7a2b24', '#e9e5dc', '#2f4a3b', '#3a4e7a', '#c9a36a', '#55595f', '#1f2328', '#8a8f96', '#6d2f4f', '#d8cdb8', '#2b5c7a', '#a14a2a'],
+  bot: ['#24303f', '#3b342b', '#1d1e22', '#62666c', '#2e3d55', '#4a4237', '#151618', '#7b6d58'],
+  shoe: ['#141414', '#f0eeea', '#3a2a20', '#2a2d33', '#8a8f96'],
+  hair: ['#2a1d14', '#4a3222', '#0f0d0c', '#7a5a3a', '#b59a6e', '#1c1410', '#5e4630'],
+  skin: ['#f6e7dc', '#ead1bd', '#d3ab8c', '#b88a6a', '#8f6a52', '#6e4f3c']};
+const blobMat = new THREE.MeshBasicMaterial({color: '#000', transparent: true, opacity: .42, depthWrite: false, toneMapped: false,
+  map: canvasTex(64, 64, (g, w, h) => { const r = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2); r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, w, h); })});
+blobMat.alphaMap = blobMat.map; blobMat.map = null;
+const blobGeo = new THREE.PlaneGeometry(.8, .8).rotateX(-Math.PI / 2);
+function hashRnd(seed) { let x = (seed * 2654435761) >>> 0; return () => { x ^= x << 13; x >>>= 0; x ^= x >> 17; x ^= x << 5; x >>>= 0; return (x % 100000) / 100000; }; }
+function makePerson(src, p) {
+  const o = SkeletonUtils.clone(src.scene), R = hashRnd(p.v + 1), pick = a => a[Math.floor(R() * a.length)];
+  const top = pick(PC.top), bot = pick(PC.bot), shoe = pick(PC.shoe), hair = pick(PC.hair), skin = pick(PC.skin), tee = R() < .35;
+  const hairs = [];
+  o.traverse(m => { if (!m.isMesh) return; m.castShadow = false; m.receiveShadow = true; m.frustumCulled = false;
+    if (/^Hair_/.test(m.name)) hairs.push(m);
+    const one = !Array.isArray(m.material);
+    m.material = [].concat(m.material).map(mt => { mt = mt.clone(); const n = mt.name;
+      if (/^Top|^Sleeve/.test(n)) { mt.color.set(top); mt.roughness = .9; }
+      if (/^Sleeve/.test(n) && tee) { mt.color.set(skin).multiply(new THREE.Color('#e6b597')); mt.roughness = .6; }
+      if (/^Trousers/.test(n)) { mt.color.set(bot); mt.roughness = .85; }
+      if (/^Shoes/.test(n)) mt.color.set(shoe);
+      if (/^Hair/.test(n) || /^MI_Hair/.test(n)) mt.color.set(hair);
+      if (/Superhero/.test(n)) mt.color.set(skin);
+      if (/Eyes/.test(n)) { mt.roughness = .45; mt.envMapIntensity = .25; mt.color.set('#b8b4ae'); }
+      return mt; });
+    if (one) m.material = m.material[0]; });
+  const hk = Math.floor(R() * (hairs.length + (p.g === 'm' ? 0 : 0))); hairs.forEach((h, k) => h.visible = k === hk);
+  const s = 0.94 + R() * .1; o.scale.setScalar(s);                       // heights roughly 1.62 - 1.85 m
+  o.position.set(p.p[0], p.p[1], p.p[2]); o.rotation.y = p.r;
+  const blob = new THREE.Mesh(blobGeo, blobMat); blob.position.y = .012; blob.renderOrder = 2; if (p.t === 'sit') blob.scale.setScalar(.8); o.add(blob);
+  const mixer = new THREE.AnimationMixer(o), clip = src.animations.find(a => a.name === p.a) || src.animations[0];
+  const act = mixer.clipAction(clip); act.play(); act.time = R() * clip.duration; act.timeScale = .9 + R() * .2;
+  const P = {p, o, mixer, act, src, idle: null, s};
+  if (p.t === 'walk') { P.a = new THREE.Vector3(p.w[0][0], p.p[1], p.w[0][1]); P.b = new THREE.Vector3(p.w[1][0], p.p[1], p.w[1][1]);
+    P.L = P.a.distanceTo(P.b); P.u = p.s * 2 * P.L; P.v = (p.a === 'Walk_Formal_Loop' ? 1.15 : 1.25) * s;
+    P.idle = mixer.clipAction(src.animations.find(a => a.name === 'Idle_Loop')); }
+  PEOPLE.add(o); PPL.push(P);
+}
+if (!location.search.includes('export') && D.people && D.people.length) {
+  const gl = new GLTFLoader();
+  Promise.all(['assets/people_m.glb', 'assets/people_f.glb'].map(u => gl.loadAsync(u))).then(([m, f]) => {
+    for (const p of D.people) makePerson(p.g === 'm' ? m : f, p);
+    window.PPL = PPL; renderer.shadowMap.needsUpdate = true;
+  }).catch(e => console.warn('people not loaded', e));
+}
+const _pv = new THREE.Vector3(), _pd = new THREE.Vector3();
+let pplT = 0;
+function updPeople(t) {
+  const on = st.style === 'real' && !st.explode && st.agents.ARCH2;
+  PEOPLE.visible = on && PPL.length > 0; if (!PEOPLE.visible) { pplT = t; return; }
+  const dt = Math.min(.1, (t - pplT) / 1000); pplT = t;
+  const cam = camera.position;
+  for (const P of PPL) {
+    const vis = lvOK(P.p.l); P.o.visible = vis; if (!vis) continue;
+    const far = P.o.position.distanceToSquared(cam);
+    if (P.p.t === 'walk') {                                   // back and forth; stop politely when the visitor is right ahead
+      const fwd = P.u < P.L, from = fwd ? P.a : P.b, to = fwd ? P.b : P.a;
+      _pd.subVectors(to, from).normalize();
+      _pv.subVectors(cam, P.o.position); _pv.y = 0;
+      const block = W.on && _pv.length() < 1.6 && _pv.dot(_pd) > 0.3 && Math.abs(cam.y - EYE - P.o.position.y) < 1;
+      if (block !== !!P.stopped) { P.stopped = block; if (block) { P.idle.reset().fadeIn(.3).play(); P.act.fadeOut(.3); } else { P.act.reset().fadeIn(.3).play(); P.idle.fadeOut(.3); } }
+      if (!block) P.u = (P.u + P.v * dt) % (2 * P.L);
+      const d = P.u < P.L ? P.u : 2 * P.L - P.u;
+      P.o.position.lerpVectors(P.a, P.b, d / P.L);
+      const yaw = Math.atan2(_pd.x, _pd.z); P.o.rotation.y += Math.atan2(Math.sin(yaw - P.o.rotation.y), Math.cos(yaw - P.o.rotation.y)) * Math.min(1, dt * 6);
+    }
+    if (far < 900) P.mixer.update(dt);                         // animate within 30 m; beyond that a held pose is invisible
+    else if (far < 3600 && (t | 0) % 4 === 0) P.mixer.update(dt * 4);
+  }
+}
+window.updPeople = updPeople;
+renderer.setAnimationLoop(t => { drs(t); if (W.on) walkStep(t); else { if (anim) anim(t); controls.update(); } labels(); updPeople(t);
   if (st.style === 'real') { gtao.enabled = !NOAO && (DRS.ao || !DRS.moving); GRADE.uniforms.t.value = (t % 1000) / 1000; composer.render(); } else renderer.render(scene, camera); });
 </script></body></html>"""
 
