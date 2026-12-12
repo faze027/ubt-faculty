@@ -121,6 +121,18 @@ def stair_well(level):
         out.append((p["u_head"], b[1], b[3], p["mid"]))           # flight 1 under the low slab + landing
     return out
 
+def stair_zone(level):
+    """Whole plan of each stair rising from `level` (both flights + landing, 0.3 m round the foot): no suspended ceiling
+    over it, so walking down you never look onto the top of a ceiling tile hanging beside the flight."""
+    if level not in LEVEL or level == STAIR_TOP:
+        return []
+    out = []
+    for core in STAIR_CORES:
+        b = stair_bb(core, level)
+        p = stair_plan(b, b[5] - b[2])
+        out.append((min(p["u_start"], p["u_top"]) - 0.3, b[1], b[3], b[4]))
+    return out
+
 # ---------------- Ceilings [D] section: "300" clear in B/L1/L2, void 50+10 cm -------
 CEIL = {"B": 3.00, "G": 2.60, "L1": 3.00, "L2": 3.00}      # G is [A]: 3.20 f-t-f is tight
 CEIL_CORR = {"B": 2.80, "G": 2.40, "L1": 2.80, "L2": 2.80}  # [A]

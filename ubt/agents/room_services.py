@@ -19,8 +19,10 @@ class CeilingSlots:
         self.m, self.rm = m, rm
         self.poly = room_poly(rm)
         self.inner = self.poly.buffer(-0.45)
-        wells = [sbox(*w) for w in B.stair_well(rm["level"])] if rm["zone"] == "C" else []
+        wells = [sbox(*w) for w in B.stair_well(rm["level"]) + B.stair_zone(rm["level"])] if rm["zone"] == "C" else []
         self.well = unary_union(wells) if wells else None        # open stairwell: nothing to fix to
+        if wells and rm.get("meta", {}).get("rtype") == "stair":
+            self.well = self.poly                                   # stair core has no suspended ceiling at all
         self.taken = [sbox(e["bb"][0], e["bb"][1], e["bb"][3], e["bb"][4]) for e in m.els.values()
                       if e["type"] in CEIL_T and e["zone"] == rm["zone"] and e["level"] == rm["level"]
                       and self.poly.buffer(0.3).intersects(sbox(e["bb"][0], e["bb"][1], e["bb"][3], e["bb"][4]))]

@@ -209,8 +209,8 @@ def _partitions(m, lv):
             _wall(m, zone, lv, 24.25, S[0], 24.5, S[1])
             _wall(m, zone, lv, 0.25, S[1], 24.5, S[1] + t, kind="corridor", fire=True)   # office wall to buffet
             # kitchen block [D] p17: side walls, serving counter towards the buffet
-            _wall(m, zone, lv, 8.0, 10.4, 8.25, 16.0)
-            _wall(m, zone, lv, 16.25, 10.4, 16.5, 16.0)
+            _wall(m, zone, lv, 8.0, 13.8, 8.25, 16.0)          # p17 draws only the back 2.2 m: the servery is open to the buffet
+            _wall(m, zone, lv, 16.25, 13.8, 16.5, 16.0)
             m.add(OWNER, "furniture", zone, lv, [8.25, 9.9, z0, 15.0, 10.5, z0 + 1.05], kind="serving counter")
             for u in (1.5, 5.4, 9.8, 18.0):
                 _door(m, zone, lv, "u", u, S[1] + 0.125, 1.0, -1)

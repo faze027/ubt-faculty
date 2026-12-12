@@ -355,7 +355,16 @@ def build_facade(E):
                     piece("metal", lv, "ARCH1", w["zone"], [b[0], vv0 + (b[4] - b[1]) / n / 2, b[3], vv0 + (b[4] - b[1]) / n / 2],
                           0, b[3] - b[0], b[2], zt, (b[4] - b[1]) / n, tip="external stair (metal clad)")
                 continue
-            piece(mat, lv, "ARCH1", w["zone"], seg, 0, b[3] - b[0], b[2], b[5], b[4] - b[1], tip=w["meta"].get("kind", ""))
+            kind = w["meta"].get("kind", "")
+            if kind.startswith("steps") or kind.startswith("ramp"):    # entrance steps / ramp: they rise toward the plateau (+u), not solid blocks
+                steps = kind.startswith("steps")
+                n = max(1, round((b[5] - b[2]) / 0.15)) if steps else 32
+                d = (b[3] - b[0]) / n
+                for k in range(n):
+                    zt = b[2] + (b[5] - b[2]) * (k + 1) / n
+                    piece(mat, lv, "ARCH1", w["zone"], seg, k * d, (k + 1) * d, b[2], zt, b[4] - b[1], tip=kind)
+                continue
+            piece(mat, lv, "ARCH1", w["zone"], seg, 0, b[3] - b[0], b[2], b[5], b[4] - b[1], tip=kind)
 
 
 def rail(zone, u0, v0, z0, u1, v1, z1):
@@ -665,6 +674,7 @@ def main():
     n_parts = 0
     groups = defaultdict(lambda: {"m": [], "ids": []})
     polys = []
+    ROOM_BY_ID = {e["id"]: e for e in E if e["type"] == "room"}
     SLAB_DONE = {}
     E = sorted(E, key=lambda e: (e["type"] != "slab", {"C": 0, "W": 1, "E": 2}.get(e["zone"], 3)))   # gallery slab wins the seam
     for e in E:
@@ -688,6 +698,21 @@ def main():
                     polys.append(dict(id=e["id"], o=e["owner"], l=e["level"], t=t, z0=r(bb[2]), z1=r(bb[5]), a=r(math.radians(B.ZONES[e["zone"]]["angle"]), 4),
                                       p=[[r(x, 3), r(y, 3)] for x, y in g.exterior.coords], h=[[[r(x, 3), r(y, 3)] for x, y in hh.coords] for hh in g.interiors]))
                 continue
+            if t == "ceiling" and e["zone"] == "C" and e["level"] in B.LEVEL:   # stops at a stair: plasterboard bulkhead up to the slab
+                cuts = [box(*w) for w in B.stair_well(e["level"]) + B.stair_zone(e["level"])]
+                zs = lvl_z(e["level"])[1] - B.SLAB_T
+                if cuts and zs - bb[2] > 0.1:
+                    cp = Polygon(e["meta"]["pts"])
+                    rm_ = ROOM_BY_ID.get(e["meta"].get("room"))
+                    edge = cp.exterior.intersection(unary_union(cuts).boundary)
+                    if rm_ is not None:
+                        edge = edge.difference(Polygon(rm_["meta"]["pts"]).exterior.buffer(0.02))   # not where a wall already closes it
+                    for g in getattr(edge, "geoms", [edge]):
+                        if g.geom_type != "LineString" or g.length < 0.3:
+                            continue
+                        st = g.buffer(0.03, cap_style=2)
+                        polys.append(dict(id=e["id"], o=e["owner"], l=e["level"], t="bulkhead", z0=r(bb[2]), z1=r(zs), a=r(math.radians(B.ZONES[e["zone"]]["angle"]), 4),
+                                          p=[[r(x, 3), r(y, 3)] for x, y in (B.to_global("C", u, v) for u, v in st.exterior.coords)], h=[]))
             polys.append(dict(id=e["id"], o=e["owner"], l=e["level"], t=t, z0=r(bb[2]), z1=r(bb[5]), a=r(math.radians(B.ZONES[e["zone"]]["angle"]), 4),
                               p=[[r(x, 2), r(y, 2)] for x, y in pts], h=[[[r(x, 2), r(y, 2)] for x, y in hh] for hh in holes]))
             continue
@@ -1107,7 +1132,8 @@ for (const p of D.polys) {
   geo.rotateX(-Math.PI/2); geo.translate(0, p.z0, 0);
   const ceil = p.t === 'ceiling';
   let mat = REAL.slab;
-  if (p.t === 'slab' && p.l === 'L2') mat = ROOF_GRAVEL;      // top slab = the flat roof: grey gravel ballast on the membrane
+  if (p.t === 'slab' && p.l === 'L2') mat = ROOF_GRAVEL;
+  if (p.t === 'bulkhead') mat = REAL.plaster;                 // plasterboard closing the void over a ceiling that stops at a stair      // top slab = the flat roof: grey gravel ballast on the membrane
   if (ceil) { const t = ceilTex.clone(); t.needsUpdate = true; t.repeat.set(1/0.6, 1/0.6); t.rotation = -p.a;
               const n = tx('ceiling', 'nor', 1 / 0.6); n.rotation = -p.a;
               mat = S({map: t, normalMap: n, normalScale: new THREE.Vector2(.6, .6), roughness:.95, side:THREE.DoubleSide}); }

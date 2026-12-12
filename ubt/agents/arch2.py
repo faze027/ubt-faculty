@@ -2,6 +2,7 @@
 void 50+10 cm) [D]; furniture layouts follow the thesis plans p17-20 [D]; finishes p22/p25 [T]."""
 import math
 from shapely.geometry import Point, box
+from shapely.ops import unary_union
 from .. import brief as B
 from ..model import lvl_z, grid_pts
 from .common import rooms, room_poly
@@ -31,6 +32,8 @@ def draft(m):
             continue
         if t in NO_CEILING:
             continue
+        if t == "stair" and rm["zone"] == "C" and B.stair_well(rm["level"]):
+            continue                                            # stair core: open to the soffit, no tiles hanging over the flights
         lv = rm["level"]
         z0, _ = lvl_z(lv)
         h = B.CEIL_CORR[lv] if t == "corridor" else B.CEIL[lv]
@@ -42,14 +45,17 @@ def draft(m):
             poly = poly.difference(box(gu0, gv0, gu1, gv1))     # gallery open to the roof
             if poly.geom_type != "Polygon":
                 poly = max(poly.geoms, key=lambda g: g.area)
+        cuts = []
         if rm["zone"] == "C":
-            for w in B.stair_well(lv):                          # the flight above rises through here
-                poly = poly.difference(box(*w))
+            cuts = [box(*w) for w in B.stair_well(lv) + B.stair_zone(lv)]   # the flight above rises through here; no tiles beside the flights
+            for c in cuts:
+                poly = poly.difference(c)
             if poly.geom_type != "Polygon":
                 poly = max(poly.geoms, key=lambda g: g.area)
         x0, y0, x1, y1 = poly.bounds
         m.add(OWNER, "ceiling", rm["zone"], lv, [x0, y0, z0 + h, x1, y1, z0 + h + 0.03],
               room=rm["id"], h=h, pts=[list(p) for p in poly.exterior.coords], kind="mineral fibre tile")
+
     _furniture(m)
 
 
