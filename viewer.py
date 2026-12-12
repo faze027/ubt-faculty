@@ -388,8 +388,18 @@ def stair_pieces(s):
     w1, w2 = (b[1] + mid) / 2, (mid + b[4]) / 2         # flight centre lines (low-v / high-v half)
     f1w, f2w = mid - b[1] - 0.06, b[4] - mid - 0.06
 
-    def step(ua, vc, w, zt, tip, back):                  # one solid step: white body, oak tread with a nosing
-        piece("stair", lv, "ARCH1", z, [ua, vc, ua + go, vc], 0, go, zt - r_ - 0.17, zt - TT, w, tip=tip)
+    # Flight 1 stands ON its floor: where the slab under it is solid (not over the stairwell of the flight below, which
+    # needs the headroom), its steps are solid down to the floor. So the stair grows out of the floor instead of floating
+    # in the hall, and it covers the strip of slab between the two halves of the stairwell opening.
+    below = {"G": "B", "L1": "G", "L2": "L1"}.get(lv)
+    if below:
+        sb = B.stair_bb((b[0] - 0.1, b[1] - 0.1, b[3] + 0.1, b[4] + 0.1), below)
+        solid_to = B.stair_plan(sb, sb[5] - sb[2])["u_head"]
+    else:
+        solid_to = 1e9
+
+    def step(ua, vc, w, zt, tip, back, solid=False):     # one step: white body, oak tread with a nosing
+        piece("stair", lv, "ARCH1", z, [ua, vc, ua + go, vc], 0, go, (z0 - 0.02) if solid else zt - r_ - 0.17, zt - TT, w, tip=tip)
         a0 = -NOS if not back else 0.0
         b0 = go if not back else go + NOS
         piece("tread", lv, "ARCH1", z, [ua, vc, ua + go, vc], a0, b0, zt - TT, zt, w + 0.01, tip=tip)
@@ -397,7 +407,7 @@ def stair_pieces(s):
     for k in range(n1):                                  # flight 1: rises along +u on the low-v half
         zt = z0 + H * (k + 1) / n
         ua = p["u_start"] + k * go
-        step(ua, w1, f1w, zt, f'{s["id"]} stair flight 1', False)
+        step(ua, w1, f1w, zt, f'{s["id"]} stair flight 1', False, solid=ua + go <= solid_to + 1e-6)
         piece("glass_in", lv, "ARCH1", z, [ua, mid - 0.03, ua + go, mid - 0.03], 0, go, zt, zt + 0.92, 0.012, tip="stair balustrade (glass)")
     zl = z0 + H * n1 / n
     piece("stair", lv, "ARCH1", z, [p["u_land"], (b[1] + b[4]) / 2, b[3], (b[1] + b[4]) / 2], 0, land, zl - 0.2, zl - TT,
@@ -1659,7 +1669,7 @@ const walkSets = (c) => {
   const near = o => objBox(o).intersectsBox(box);
   const coll = vis.filter(l => COLL.has(l.kind) && l.kind !== 'door' || (l.kind === 'facade' && !l.floor)).map(l => l.obj);
   return {
-    c: c.clone(), sig: vis.length + ':' + site.visible, grid: collGrid(coll, new THREE.Box3(V3(box.min.x, c.y - .3, box.min.z), V3(box.max.x, c.y + 2, box.max.z))),
+    c: c.clone(), sig: vis.length + ':' + site.visible, grid: cgGrid(coll, vis.length + ':' + site.visible, box.min.x, box.max.x, box.min.z, box.max.z, c.y - .3, c.y + 2),
     floor: vis.filter(l => ['room','slab'].includes(l.kind) || l.floor).map(l => l.obj).filter(near).concat(site.visible ? [grass, apron] : []),
     over: vis.filter(l => ['ceiling','slab'].includes(l.kind)).map(l => l.obj).filter(near),
   };
@@ -1674,7 +1684,29 @@ function objBox(o) {
   if (o.isInstancedMesh) { if (!o.boundingBox) o.computeBoundingBox(); return _bb.copy(o.boundingBox).applyMatrix4(o.matrixWorld); }
   if (!o.geometry.boundingBox) o.geometry.computeBoundingBox(); return _bb.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld);
 }
-function collGrid(objs, box) {
+// The collision cells are cached: built once per 8 m tile (all heights, 1 m cells, 1 m height bands) and reused. Rebuilding
+// them around you every 3 m / every 25 cm of climbing cost ~25-80 ms each time and made walking stutter, worst on stairs.
+const TILE = 8, CG = {sig: null, tiles: new Set(), cells: new Map()};
+function cgTile(objs, tx, tz) {
+  const box = new THREE.Box3(V3(tx * TILE, -60, tz * TILE), V3((tx + 1) * TILE - 1e-6, 200, (tz + 1) * TILE - 1e-6));
+  for (const m of collGrid(objs, box, true)) CG.cells.set(m.userData.key, m);
+}
+function cgGrid(objs, sig, x0, x1, z0, z1, y0, y1) {
+  if (CG.sig !== sig) { CG.sig = sig; CG.tiles.clear(); CG.cells.clear(); }
+  for (let tx = Math.floor(x0 / TILE); tx <= Math.floor(x1 / TILE); tx++) for (let tz = Math.floor(z0 / TILE); tz <= Math.floor(z1 / TILE); tz++) {
+    const k = tx + ',' + tz; if (!CG.tiles.has(k)) { CG.tiles.add(k); cgTile(objs, tx, tz); } }
+  const out = [];
+  for (let cx = Math.floor(x0 / CELL); cx <= Math.floor(x1 / CELL); cx++) for (let cz = Math.floor(z0 / CELL); cz <= Math.floor(z1 / CELL); cz++)
+    for (let cy = Math.floor(y0 / CELL); cy <= Math.floor(y1 / CELL); cy++) { const m = CG.cells.get(cx + ',' + cy + ',' + cz); if (m) out.push(m); }
+  return out;
+}
+function collPrebuild() {                                         // build every tile up front (the game does this behind its loading screen)
+  const vis = layers.filter(l => l.obj.visible), coll = vis.filter(l => COLL.has(l.kind) && l.kind !== 'door' || (l.kind === 'facade' && !l.floor)).map(l => l.obj);
+  const bb = new THREE.Box3(); for (const o of coll) bb.union(objBox(o));
+  cgGrid(coll, vis.length + ':' + site.visible, Math.max(bb.min.x, -150), Math.min(bb.max.x, 150), Math.max(bb.min.z, -150), Math.min(bb.max.z, 150), 0, 0);
+  return CG.cells.size;
+}
+function collGrid(objs, box, banded) {
   const cells = new Map();
   for (const o of objs) { if (!o.geometry || !objBox(o).intersectsBox(box)) continue;
     const g = o.geometry, pa = g.attributes.position, ix = g.index, n = ix ? ix.count : pa.count, two = o.material && o.material.side !== THREE.FrontSide;
@@ -1690,13 +1722,16 @@ function collGrid(objs, box) {
         if (x1 < box.min.x || x0 > box.max.x || z1 < box.min.z || z0 > box.max.z || Math.max(_a.y, _b.y, _c.y) < box.min.y || Math.min(_a.y, _b.y, _c.y) > box.max.y) continue;
         for (let cx = Math.floor(Math.max(x0, box.min.x) / CELL); cx <= Math.floor(Math.min(x1, box.max.x) / CELL); cx++)
           for (let cz = Math.floor(Math.max(z0, box.min.z) / CELL); cz <= Math.floor(Math.min(z1, box.max.z) / CELL); cz++) {
-            const key = cx + ',' + cz + 'd'; let c = cells.get(key); if (!c) cells.set(key, c = []);   // 'd': every face blocks from both sides (one-sided walls / windows let you through one way)
-            c.push(_a.x, _a.y, _a.z, _b.x, _b.y, _b.z, _c.x, _c.y, _c.z); } } } }
+            const y0 = banded ? Math.floor(Math.max(Math.min(_a.y, _b.y, _c.y), box.min.y) / CELL) : 0, y1 = banded ? Math.floor(Math.min(Math.max(_a.y, _b.y, _c.y), box.max.y) / CELL) : 0;
+            for (let cy = y0; cy <= y1; cy++) {
+              const key = banded ? cx + ',' + cy + ',' + cz : cx + ',' + cz; let c = cells.get(key); if (!c) cells.set(key, c = []);   // every face blocks from both sides (one-sided walls / windows let you through one way)
+              c.push(_a.x, _a.y, _a.z, _b.x, _b.y, _b.z, _c.x, _c.y, _c.z); } } } } }
   const out = [];
   for (const [key, arr] of cells) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
-    const [cx, cz] = key.slice(0, -1).split(',').map(Number);          // bounds = the cell, not the (often 30 m long) triangles in it
-    g.boundingBox = new THREE.Box3(V3(cx * CELL, box.min.y, cz * CELL), V3((cx + 1) * CELL, box.max.y, (cz + 1) * CELL));
-    g.boundingSphere = g.boundingBox.getBoundingSphere(new THREE.Sphere()); out.push(new THREE.Mesh(g, key.endsWith('d') ? MAT_D : MAT_F)); }
+    const ks = key.split(',').map(Number), cx = ks[0], cz = ks[ks.length - 1], cy = banded ? ks[1] : 0;   // bounds = the cell, not the (often 30 m long) triangles in it
+    g.boundingBox = banded ? new THREE.Box3(V3(cx * CELL, cy * CELL, cz * CELL), V3((cx + 1) * CELL, (cy + 1) * CELL, (cz + 1) * CELL))
+                           : new THREE.Box3(V3(cx * CELL, box.min.y, cz * CELL), V3((cx + 1) * CELL, box.max.y, (cz + 1) * CELL));
+    g.boundingSphere = g.boundingBox.getBoundingSphere(new THREE.Sphere()); const m = new THREE.Mesh(g, MAT_D); m.userData.key = key; out.push(m); }
   return out;
 }
 let WS = null, wsT = 0;
@@ -1713,7 +1748,7 @@ function blocked(from, dir, dist) {
   }
   return false;
 }
-window.WT = {floorAt: p => floorAt(p), blocked: (f, d, l) => blocked(f, d, l), near: p => { WS = walkSets(p); return WS; }};   // used by the walk-connectivity test
+window.WT = {floorAt: p => floorAt(p), blocked: (f, d, l) => blocked(f, d, l), prebuild: collPrebuild, near: p => { WS = walkSets(p); return WS; }};   // used by the walk-connectivity test
 let lastT = performance.now();
 function walkStep(t) {
   const dt = Math.max(0, Math.min(0.05, (t - lastT) / 1000)); lastT = Math.max(lastT, t);   // never a step backwards

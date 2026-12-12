@@ -128,8 +128,8 @@ CEIL_MIN = {"corridor": 2.30, "room": 2.50}
 
 # ---------------- Shafts [A] (thesis shows none - added by MEP) ----------------------
 SHAFT = {"W": (22.0, 9.65, 23.6, 12.0), "E": (16.7, 9.65, 18.3, 12.0),   # kept clear of beam lines
-         "C": (21.4, 0.25, 23.0, 1.9)}
-ELEC_C = (21.4, 12.2, 23.0, 13.85)
+         "C": (16.0, 0.25, 17.6, 1.9)}       # moved off the stair foot (was 21.4-23.0): the stairs open onto the hall
+ELEC_C = (16.0, 12.2, 17.6, 13.85)   # moved off stair 2 (was 21.4-23.0)
 
 GENERAL_NOTES = [
     "Dimensions in mm, levels in m above external ground (+-0.00).",
